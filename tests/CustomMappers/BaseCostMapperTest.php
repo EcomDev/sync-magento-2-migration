@@ -8,19 +8,19 @@ declare(strict_types=1);
 
 namespace EcomDev\MagentoMigration\CustomMappers;
 
+use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 class BaseCostMapperTest extends TestCase
 {
-    /** @var BaseCostMapper */
-    private $baseCostMapper;
+    private BaseCostMapper $baseCostMapper;
 
-    protected function setUp()
+    protected function setUp(): void
     {
         $this->baseCostMapper = new BaseCostMapper();
     }
 
-    /** @test */
+    #[Test]
     public function filtersOutBaseCostWhenCurrencyAttributeIsMissingCurrency()
     {
         $this->assertEquals(
@@ -46,7 +46,7 @@ class BaseCostMapperTest extends TestCase
         );
     }
 
-    /** @test */
+    #[Test]
     public function putsBaseCostIntoCostInAdminAndDefaultStore()
     {
         $this->baseCostMapper = $this->baseCostMapper->withDefaultStore('us');
@@ -78,7 +78,7 @@ class BaseCostMapperTest extends TestCase
         );
     }
 
-    /** @test */
+    #[Test]
     public function createsConvertedValueForTargetStoreFromBaseCost()
     {
         $this->baseCostMapper = $this->baseCostMapper->withStore('uk', 0.77)
@@ -113,7 +113,7 @@ class BaseCostMapperTest extends TestCase
         );
     }
 
-    /** @test */
+    #[Test]
     public function convertsBaseCostUsingCurrencyMap()
     {
         $this->baseCostMapper = $this->baseCostMapper->withCurrencyConversion('GBP', 1.23)
@@ -159,7 +159,7 @@ class BaseCostMapperTest extends TestCase
         );
     }
 
-    /** @test */
+    #[Test]
     public function waitsForCompleteBaseCurrencyEvenWhenItIsApartInTheDataSet()
     {
         $this->baseCostMapper = $this->baseCostMapper->withCurrencyConversion('GBP', 1.23)

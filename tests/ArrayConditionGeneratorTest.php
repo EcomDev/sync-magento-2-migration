@@ -9,11 +9,12 @@ declare(strict_types=1);
 namespace EcomDev\MagentoMigration;
 
 
+use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 class ArrayConditionGeneratorTest extends TestCase
 {
-    /** @test */
+    #[Test]
     public function returnsEmptyGeneratorWhenNoConditionsProvided()
     {
         $this->assertEquals(
@@ -22,7 +23,7 @@ class ArrayConditionGeneratorTest extends TestCase
         );
     }
 
-    /** @test */
+    #[Test]
     public function returnsProvidedConditions()
     {
         $conditionFactory = new SelectConditionFactory();

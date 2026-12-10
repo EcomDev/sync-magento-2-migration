@@ -8,19 +8,19 @@ declare(strict_types=1);
 
 namespace EcomDev\MagentoMigration\CustomMappers;
 
+use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 class PriceMapperTest extends TestCase
 {
-    /** @var PriceMapper */
-    private $priceMapper;
+    private PriceMapper $priceMapper;
 
-    protected function setUp()
+    protected function setUp(): void
     {
         $this->priceMapper = new PriceMapper();
     }
 
-    /** @test */
+    #[Test]
     public function whenNoStoreConversionIsProvidedDataReturnedWithoutSpecialPrice()
     {
         $this->assertEquals(
@@ -47,7 +47,7 @@ class PriceMapperTest extends TestCase
         );
     }
 
-    /** @test */
+    #[Test]
     public function whenStoreConversionRateIsProvidedPriceAndSpecialPriceGetsConverted()
     {
         $this->priceMapper = $this->priceMapper->withStore('us', 1)

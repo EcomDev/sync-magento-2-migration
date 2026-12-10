@@ -9,6 +9,8 @@ declare(strict_types=1);
 namespace EcomDev\MagentoMigration;
 
 
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Laminas\Db\Sql\Where;
 
@@ -17,12 +19,12 @@ class SelectConditionTest extends TestCase
     /** @var SelectConditionFactory */
     private $factory;
 
-    protected function setUp()
+    protected function setUp(): void
     {
         $this->factory = new SelectConditionFactory();
     }
 
-    /** @test */
+    #[Test]
     public function appliesImpossibleConditionWhenEmptyListOfValuesProvided()
     {
         $condition = $this->factory->in([]);
@@ -38,7 +40,7 @@ class SelectConditionTest extends TestCase
         );
     }
     
-    /** @test */
+    #[Test]
     public function appliesListOfValuesAsInConditionOnWhereInstance()
     {
         $condition = $this->factory->in([1, 2, 3]);
@@ -54,12 +56,10 @@ class SelectConditionTest extends TestCase
         );
     }
 
-    /**
-     * @test
-     * @testWith [1, 1000]
-     * [1000, 2000]
-     * [400, 1567]
-     */
+    #[Test]
+    #[TestWith([1, 1000])]
+    #[TestWith([1000, 2000])]
+    #[TestWith([400, 1567])]
     public function appliesRangeConditionIntoWhere(int $startRange, int $endRange)
     {
         $condition = $this->factory->range($startRange, $endRange);

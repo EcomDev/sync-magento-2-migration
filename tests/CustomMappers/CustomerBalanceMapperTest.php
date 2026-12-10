@@ -9,21 +9,21 @@ declare(strict_types=1);
 namespace EcomDev\MagentoMigration\CustomMappers;
 
 
+use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 class CustomerBalanceMapperTest extends TestCase
 {
-    /** @var CustomerBalanceMapper */
-    private $mapper;
+    private CustomerBalanceMapper $mapper;
 
-    protected function setUp()
+    protected function setUp(): void
     {
         $this->mapper = new CustomerBalanceMapper();
     }
 
 
 
-    /** @test */
+    #[Test]
     public function withoutMergingConfigurationReturnsDataAsIs()
     {
         $this->assertEquals(
@@ -123,7 +123,7 @@ class CustomerBalanceMapperTest extends TestCase
         );
     }
 
-    /** @test */
+    #[Test]
     public function mergesWebsiteIntoTargetOne()
     {
         $this->assertEquals(
@@ -212,7 +212,7 @@ class CustomerBalanceMapperTest extends TestCase
         );
     }
 
-    /** @test */
+    #[Test]
     public function convertsValuesForSpecifiedStoreRates()
     {
         $this->assertEquals(

@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace EcomDev\MagentoMigration;
 
 
+use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 class MergedRowMapperTest extends TestCase
@@ -16,12 +17,12 @@ class MergedRowMapperTest extends TestCase
     /** @var MergedRowMapper */
     private $mergedMapper;
 
-    protected function setUp()
+    protected function setUp(): void
     {
         $this->mergedMapper = new MergedRowMapper();
     }
 
-    /** @test */
+    #[Test]
     public function returnsDataStructureAsNoMergedDataProvided()
     {
         $this->assertEquals(
@@ -38,7 +39,7 @@ class MergedRowMapperTest extends TestCase
         );
     }
 
-    /** @test */
+    #[Test]
     public function appendsMergedStructureAppliedStructure()
     {
         $this->assertEquals(
@@ -60,7 +61,7 @@ class MergedRowMapperTest extends TestCase
         );
     }
 
-    /** @test */
+    #[Test]
     public function mergesAllAppendedRowsStructuresToAppliedStructure()
     {
         $this->assertEquals(

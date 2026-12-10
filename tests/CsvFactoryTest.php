@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace EcomDev\MagentoMigration;
 
+use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 class CsvFactoryTest extends TestCase
@@ -18,13 +19,13 @@ class CsvFactoryTest extends TestCase
     /** @var CsvFactory */
     private $factory;
 
-    protected function setUp()
+    protected function setUp(): void
     {
         $this->testDirectory = TestDirectory::create();
         $this->factory = new CsvFactory($this->testDirectory->resolvePath(''));
     }
 
-    /** @test */
+    #[Test]
     public function createsWriterWithNewLineAndCommaSeparatedContent()
     {
         $writer = $this->factory->createWriter('file1.csv', ['one', 'two', 'three']);
@@ -36,7 +37,7 @@ class CsvFactoryTest extends TestCase
         );
     }
 
-    /** @test */
+    #[Test]
     public function outputsCsvFileWithMultiLineValues()
     {
         $writer = $this->factory->createWriter('file1.csv', ['one', 'two', 'three']);
@@ -51,7 +52,7 @@ another one",value3' . PHP_EOL
         );
     }
 
-    /** @test */
+    #[Test]
     public function enclosesEscapedCharsInOutput()
     {
         $writer = $this->factory->createWriter('file1.csv', ['one', 'two', 'three']);
@@ -66,7 +67,7 @@ another one",value3' . PHP_EOL
         );
     }
 
-    /** @test */
+    #[Test]
     public function readsEscpaedCharOutput()
     {
         file_put_contents(
@@ -86,7 +87,7 @@ another one",value3' . PHP_EOL
     }
 
 
-    /** @test */
+    #[Test]
     public function createsReadCsvInstance()
     {
         file_put_contents(
@@ -107,7 +108,7 @@ another one",value3' . PHP_EOL
         );
     }
 
-    /** @test */
+    #[Test]
     public function readsEmptyFileWhenFileDoesNotExists()
     {
         $this->assertEquals(

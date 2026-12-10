@@ -8,19 +8,19 @@ declare(strict_types=1);
 
 namespace EcomDev\MagentoMigration\CustomMappers;
 
+use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 class DescriptionMapperTest extends TestCase
 {
-    /** @var DescriptionMapper */
-    private $descriptionMapper;
+    private DescriptionMapper $descriptionMapper;
 
-    protected function setUp()
+    protected function setUp(): void
     {
         $this->descriptionMapper = new DescriptionMapper();
     }
 
-    /** @test */
+    #[Test]
     public function replacesPStrongWithH2()
     {
         $this->assertEquals(
@@ -41,7 +41,7 @@ class DescriptionMapperTest extends TestCase
         );
     }
 
-    /** @test */
+    #[Test]
     public function replacesH4withH3()
     {
         $this->assertEquals(
@@ -56,7 +56,7 @@ class DescriptionMapperTest extends TestCase
         );
     }
 
-    /** @test */
+    #[Test]
     public function replacesPBwithH2()
     {
         $this->assertEquals(

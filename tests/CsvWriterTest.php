@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace EcomDev\MagentoMigration;
 
 
+use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 class CsvWriterTest extends TestCase
@@ -19,13 +20,13 @@ class CsvWriterTest extends TestCase
     /** @var TestDirectory */
     private $testDirectory;
 
-    protected function setUp()
+    protected function setUp(): void
     {
         $this->testDirectory = TestDirectory::create();
         $this->factory = new CsvFactory($this->testDirectory->resolvePath(''));
     }
 
-    /** @test */
+    #[Test]
     public function writesDataIntoCsvFileBasedOnHeaderSpecification()
     {
         $writer = $this->factory->createWriter('file_with_data.csv', ['name', 'status', 'value']);
@@ -37,7 +38,7 @@ class CsvWriterTest extends TestCase
         );
     }
 
-    /** @test */
+    #[Test]
     public function filtersOutputBasedOnSkipFilters()
     {
         $writer = $this->factory
@@ -66,7 +67,7 @@ class CsvWriterTest extends TestCase
         );
     }
 
-    /** @test */
+    #[Test]
     public function allowsToSpecifyIncludeRulesForColumns()
     {
         $writer = $this->factory
@@ -92,7 +93,7 @@ class CsvWriterTest extends TestCase
         );
     }
 
-    /** @test */
+    #[Test]
     public function mapsValuesInOutput()
     {
         $writer = $this->factory

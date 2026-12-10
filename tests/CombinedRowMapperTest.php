@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace EcomDev\MagentoMigration;
 
 
+use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 class CombinedRowMapperTest extends TestCase
@@ -16,12 +17,12 @@ class CombinedRowMapperTest extends TestCase
     /** @var CombinedRowMapper */
     private $rowMapper;
 
-    protected function setUp()
+    protected function setUp(): void
     {
         $this->rowMapper = new CombinedRowMapper();
     }
 
-    /** @test */
+    #[Test]
     public function passesAsIsNoMappersProvided()
     {
         $this->assertEquals(
@@ -38,7 +39,7 @@ class CombinedRowMapperTest extends TestCase
         );
     }
 
-    /** @test */
+    #[Test]
     public function pipesRowMappersTogether()
     {
         $rowMapper = $this->rowMapper
