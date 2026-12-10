@@ -320,28 +320,19 @@ class ProductInfo implements Feed
      */
     protected function joinGallery(Select $select): void
     {
-        if ($this->eavInfo->isMagentoTwo()) {
-            $select
-                ->join(
-                    ['gallery_entity' => 'catalog_product_entity_media_gallery_value_to_entity'],
-                    'gallery_entity.entity_id = product.entity_id',
-                    []
-                )
-                ->join(
-                    ['gallery' => 'catalog_product_entity_media_gallery'],
-                    (new Predicate())
-                        ->literal('gallery.value_id = gallery_entity.value_id')
-                        ->equalTo('gallery.media_type', 'image'),
-                    ['image' => 'value']
-                );
-        } else {
-            $select
-                ->join(
-                    ['gallery' => 'catalog_product_entity_media_gallery'],
-                    'gallery.entity_id = product.entity_id',
-                    ['image' => 'value']
-                );
-        }
+        $select
+            ->join(
+                ['gallery_entity' => 'catalog_product_entity_media_gallery_value_to_entity'],
+                'gallery_entity.entity_id = product.entity_id',
+                []
+            )
+            ->join(
+                ['gallery' => 'catalog_product_entity_media_gallery'],
+                (new Predicate())
+                    ->literal('gallery.value_id = gallery_entity.value_id')
+                    ->equalTo('gallery.media_type', 'image'),
+                ['image' => 'value']
+            );
     }
 
     public function fetchProductUrls(SelectConditionGenerator $conditionGenerator): iterable
@@ -352,18 +343,8 @@ class ProductInfo implements Feed
             return;
         }
 
-        $rootCategoryIds = [];
-
-        foreach ($this->sql->prepareStatementForSqlObject($this->sql->select('catalog_category_entity')
-            ->columns(['entity_id'])
-            ->where(['level' => 1]))->execute() as $row) {
-            $rootCategoryIds[] = $row['entity_id'];
-        }
-
-
         foreach ($conditionGenerator->conditions() as $condition) {
-            $select = $this->createUrlRewritesSelect($condition, $storeIds, $rootCategoryIds)
-            ;
+            $select = $this->createUrlRewritesSelect($condition, $storeIds);
 
             foreach ($this->sql->prepareStatementForSqlObject($select)->execute() as $row) {
                 $row['store'] = $this->storeMap[$storeIds[$row['store_id']]] ?? '';
@@ -373,68 +354,25 @@ class ProductInfo implements Feed
         }
     }
 
-    private function createUrlRewritesSelect(SelectCondition $condition, array $storeIds, array $rootCategoryIds): Select
+    private function createUrlRewritesSelect(SelectCondition $condition, array $storeIds): Select
     {
-        if ($this->eavInfo->isMagentoTwo()) {
-            return $this->sql->select(['product' => 'catalog_product_entity'])
-                ->columns(
-                    ['sku']
-                )
-                ->join(
-                    ['rewrite' => 'url_rewrite'],
-                    (new Predicate())
-                        ->equalTo('rewrite.entity_type', 'product')
-                        ->literal('rewrite.entity_id = product.entity_id'),
-                    ['url' => 'request_path', 'store_id']
-                )
-                ->where(
-                    function (Where $where) use ($condition, $storeIds) {
-                        $condition->apply('product.entity_id', $where);
-                        $where->in('rewrite.store_id', array_keys($storeIds));
-                    }
-                )
-            ;
-        }
-
-        $select = $this->sql->select(['index' => 'catalog_category_product_index'])
-            ->columns(['store_id'])
-            ->join(
-                ['product' => 'catalog_product_entity'],
-                'product.entity_id = index.product_id',
+        return $this->sql->select(['product' => 'catalog_product_entity'])
+            ->columns(
                 ['sku']
             )
-            ->order('product_rewrite.product_id ASC')
-            ->order('product_rewrite.store_id ASC')
-            ->where(function (Where $where) use ($condition, $storeIds, $rootCategoryIds) {
-                $where->notIn('index.visibility', [1]);
-                $condition->apply('index.product_id', $where);
-                $where->in('index.store_id', array_keys($storeIds));
-                $where->in('index.category_id', $rootCategoryIds);
-            });
-
-        if ($this->eavInfo->hasTable('enterprise_catalog_product_rewrite')) {
-            return $select->join(
-                ['product_rewrite' => 'enterprise_catalog_product_rewrite'],
+            ->join(
+                ['rewrite' => 'url_rewrite'],
                 (new Predicate())
-                    ->literal('product_rewrite.product_id = index.product_id')
-                    ->literal('product_rewrite.store_id IN(index.store_id, 0)'),
-                []
-            )->join(
-                ['rewrite' => 'enterprise_url_rewrite'],
-                'rewrite.url_rewrite_id = product_rewrite.url_rewrite_id',
-                ['url' => 'request_path']
+                    ->equalTo('rewrite.entity_type', 'product')
+                    ->literal('rewrite.entity_id = product.entity_id'),
+                ['url' => 'request_path', 'store_id']
+            )
+            ->where(
+                function (Where $where) use ($condition, $storeIds) {
+                    $condition->apply('product.entity_id', $where);
+                    $where->in('rewrite.store_id', array_keys($storeIds));
+                }
             );
-        }
-
-        return $select->join(
-            ['product_rewrite' => 'core_url_rewrite'],
-            (new Predicate())
-                ->literal('product_rewrite.product_id = index.product_id')
-                ->literal('product_rewrite.store_id IN(index.store_id, 0)')
-                ->equalTo('product_rewrite.is_system', 1)
-                ->isNull('product_rewrite.category_id'),
-            ['url' => 'request_path']
-        );
     }
 
     /**

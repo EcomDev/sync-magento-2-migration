@@ -126,17 +126,6 @@ class CustomerFeed implements Feed
                 $customer['store'] = $storeMap[$customer['store_id']] ?? '';
                 $customer['website'] = $websiteMap[$customer['website_id']] ?? '';
                 $customer['gender'] = $attributeOptions['gender'][$customer['gender']] ?? '';
-                    $passwordHash = explode(':', $customer['password_hash'], 3);
-                if (count($passwordHash) < 2) {
-                    $passwordHash[] = '';
-                    $passwordHash[] = '0';
-                } elseif (strlen($passwordHash[0]) === 32) {
-                    $passwordHash[2] = '0';
-                } else {
-                    $passwordHash[2] = '1';
-                }
-
-                $customer['password_hash'] = implode(':', $passwordHash);
 
                 yield array_intersect_key($customer, $defaultData);
             }
@@ -248,9 +237,7 @@ class CustomerFeed implements Feed
                     ['email']
                 )
                 ->join(
-                    ['balance' => $this->eavInfo->isMagentoTwo()
-                        ? 'magento_customerbalance'
-                        : 'enterprise_customerbalance'],
+                    ['balance' => 'magento_customerbalance'],
                     'balance.customer_id = customer.entity_id',
                     ['website_id', 'value' => 'amount', 'currency' => 'base_currency_code']
                 )

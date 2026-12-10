@@ -205,10 +205,4 @@ class MagentoTwoEavInfoTest extends TestCase
             $this->info->fetchDefaultEntityAttributeSet('catalog_product', 'catalog_category')
         );
     }
-
-    /** @test */
-    public function detectsMagentoVersion()
-    {
-        $this->assertTrue($this->info->isMagentoTwo());
-    }
 }

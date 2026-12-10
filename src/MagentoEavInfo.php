@@ -250,7 +250,7 @@ class MagentoEavInfo
     public function fetchStoreMap(): array
     {
 
-        $select = $this->sql->select($this->isMagentoTwo() ? 'store' : 'core_store')
+        $select = $this->sql->select('store')
             ->columns(['code', 'store_id'])
             ->where('store_id > 0');
 
@@ -268,7 +268,7 @@ class MagentoEavInfo
             return [];
         }
 
-        $select = $this->sql->select($this->isMagentoTwo() ? 'store' : 'core_store')
+        $select = $this->sql->select('store')
             ->columns(['code', 'website_id'])
             ->where(function (Where $where) use ($storeMap) {
                 $where->in('code', array_keys($storeMap));
@@ -329,12 +329,6 @@ class MagentoEavInfo
         }
 
         return isset($this->existingTables[$tableName]);
-    }
-
-    public function isMagentoTwo(): bool
-    {
-        return !$this->hasTable('core_resource')
-            && !$this->hasTable('core_url_rewrite');
     }
 
     public function fetchAttributeIds(string $entityType, array $attributeCodes): array
