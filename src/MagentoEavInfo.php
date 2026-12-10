@@ -10,8 +10,6 @@ namespace EcomDev\MagentoMigration;
 
 
 use Laminas\Db\Adapter\Adapter;
-use Laminas\Db\Metadata\MetadataInterface;
-use Laminas\Db\Metadata\Source\Factory;
 use Laminas\Db\Sql\Expression;
 use Laminas\Db\Sql\Predicate\Predicate;
 use Laminas\Db\Sql\Sql;
@@ -20,15 +18,9 @@ use Laminas\Db\Sql\Where;
 
 class MagentoEavInfo
 {
-    /**
-     * @var Sql
-     */
-    private $sql;
+    private ?array $existingTables;
 
-    /** @var array */
-    private $existingTables;
-
-    private $standardAttributes = [
+    private array $standardAttributes = [
         'image', 'small_image', 'thumbnail', 'custom_design', 'custom_design_from',
         'custom_design_to',
         'custom_layout',
@@ -37,20 +29,14 @@ class MagentoEavInfo
         'page_layout',
         'swatch_image'
     ];
-    /**
-     * @var MetadataInterface
-     */
-    private $metadata;
 
-    public function __construct(Sql $sql, MetadataInterface $metadata)
+    public function __construct(private readonly Sql $sql)
     {
-        $this->sql = $sql;
-        $this->metadata = $metadata;
     }
 
     public static function createFromAdapter(Adapter $adapter): self
     {
-        return new self(new Sql($adapter), Factory::createSourceFromAdapter($adapter));
+        return new self(new Sql($adapter));
     }
 
     public function fetchEntityTypes(): array
@@ -143,6 +129,10 @@ class MagentoEavInfo
 
     public function fetchProductAttributeConfiguration(array $attributeCodes): iterable
     {
+        if (!$attributeCodes) {
+            return;
+        }
+
         $select = $this->sql->select()
             ->from(['attribute' => 'eav_attribute'])
             ->columns(['*'])
@@ -163,7 +153,7 @@ class MagentoEavInfo
                 }
             );
 
-        $scopes = [1 => 'global', 0 => 'store', 2=>'website'];
+        $scopes = [1 => 'global', 0 => 'store', 2 => 'website'];
 
         foreach ($this->sql->prepareStatementForSqlObject($select)->execute() as $row) {
             yield $row['attribute_code'] => [
@@ -178,28 +168,28 @@ class MagentoEavInfo
                 'advanced_search' => (int)$row['is_visible_in_advanced_search'],
                 'layered' => (int)$row['is_filterable'],
                 'layered_search' => (int)$row['is_filterable_in_search'],
-                'promotion' => (int)$row['is_used_for_price_rules'],
+                'promotion' => (int)($row['is_used_for_promo_rules'] ?: $row['is_used_for_price_rules']),
                 'product_list' => (int)$row['used_in_product_listing'],
                 'product_page' => (int)$row['is_visible_on_front'],
                 'sortable' => (int)$row['used_for_sort_by'],
                 'comparable' => (int)$row['is_comparable'],
                 'apply_to' => $row['apply_to'] ?? '',
                 'html' => (int)$row['is_html_allowed_on_front'],
-                'position' => (int)$row['position']
+                'position' => (int)$row['position'],
+                'additional_data' => $row['additional_data'] ?? '',
             ];
         }
     }
 
     private function isOptionAttribute($row): bool
     {
-        if (in_array($row['frontend_input'], ['select', 'swatch_visual', 'swatch_text', 'multiselect'])) {
-            $row['source_model'];
-            return in_array($row['backend_type'], ['int', 'varchar'])
+        if (in_array($row['frontend_input'], ['select', 'swatch_visual', 'swatch_text', 'multiselect'], true)) {
+            return in_array($row['backend_type'], ['int', 'varchar'], true)
                 && in_array($row['source_model'], [
-                    'eav/entity_attribute_source_table',
                     null,
-                    'Magento\Eav\Model\Entity\Attribute\Source\Table'
-                ]);
+                    '',
+                    'Magento\Eav\Model\Entity\Attribute\Source\Table',
+                ], true);
         }
 
         return false;
@@ -207,6 +197,10 @@ class MagentoEavInfo
 
     public function fetchAttributeSets(array $attributeCodes): iterable
     {
+        if (!$attributeCodes) {
+            return;
+        }
+
         $select = $this->sql->select()
             ->from(['attribute_relation' => 'eav_entity_attribute'])
             ->join(
@@ -249,20 +243,21 @@ class MagentoEavInfo
 
     public function fetchStoreMap(): array
     {
-
         $select = $this->sql->select('store')
             ->columns(['code', 'store_id'])
-            ->where('store_id > 0');
+            ->where(static function (Where $where): void {
+                $where->greaterThan('store_id', 0);
+            });
 
         $map = [];
         foreach ($this->sql->prepareStatementForSqlObject($select)->execute() as $row) {
-            $map[$row['code']] = $row['store_id'];
+            $map[$row['code']] = (int)$row['store_id'];
         }
 
         return $map;
     }
 
-    public function fetchWebsiteMap($storeMap): array
+    public function fetchWebsiteMap(array $storeMap = []): array
     {
         if (!$storeMap) {
             return [];
@@ -271,12 +266,47 @@ class MagentoEavInfo
         $select = $this->sql->select('store')
             ->columns(['code', 'website_id'])
             ->where(function (Where $where) use ($storeMap) {
+                $where->greaterThan('store_id', 0);
                 $where->in('code', array_keys($storeMap));
             });
 
         $map = [];
         foreach ($this->sql->prepareStatementForSqlObject($select)->execute() as $row) {
-            $map[$row['code']] = $row['website_id'];
+            $map[$row['code']] = (int)$row['website_id'];
+        }
+
+        return $map;
+    }
+
+    public function fetchDirectWebsiteMap(): array
+    {
+        $select = $this->sql->select('store_website')
+            ->columns(['code', 'website_id'])
+            ->where(static function (Where $where): void {
+                $where->greaterThan('website_id', 0);
+            });
+
+        $map = [];
+        foreach ($this->sql->prepareStatementForSqlObject($select)->execute() as $row) {
+            $map[$row['code']] = (int)$row['website_id'];
+        }
+
+        return $map;
+    }
+
+    public function fetchGroupMap(): array
+    {
+        $select = $this->sql->select('store_group')
+            ->columns(['code', 'group_id'])
+            ->where(static function (Where $where): void {
+                $where->greaterThan('group_id', 0);
+            });
+
+        $map = [];
+        foreach ($this->sql->prepareStatementForSqlObject($select)->execute() as $row) {
+            if ($row['code'] !== null && $row['code'] !== '') {
+                $map[$row['code']] = (int)$row['group_id'];
+            }
         }
 
         return $map;
@@ -284,6 +314,10 @@ class MagentoEavInfo
 
     public function fetchAttributeOptions(string $entityType, array $attributeCodes): array
     {
+        if (!$attributeCodes) {
+            return [];
+        }
+
         $select = $this->sql->select()
             ->from(['attribute' => 'eav_attribute'])
             ->columns(['attribute_code'])
@@ -324,15 +358,34 @@ class MagentoEavInfo
     public function hasTable(string $tableName): bool
     {
         if (!isset($this->existingTables)) {
-            $tables = $this->metadata->getTableNames();
-            $this->existingTables = array_combine($tables, $tables);
+            $select = $this->sql->select(new TableIdentifier('TABLES', 'information_schema'))
+                ->columns(['table_name' => 'TABLE_NAME'])
+                ->where(static function (Where $where): void {
+                    $where->literal('TABLE_SCHEMA = DATABASE()');
+                    $where->equalTo('TABLE_TYPE', 'BASE TABLE');
+                });
+
+            $this->existingTables = [];
+            foreach ($this->sql->prepareStatementForSqlObject($select)->execute() as $row) {
+                $name = (string)$row['table_name'];
+                $this->existingTables[$name] = $name;
+            }
         }
 
         return isset($this->existingTables[$tableName]);
     }
 
+    public function resetTableCache(): void
+    {
+        $this->existingTables = null;
+    }
+
     public function fetchAttributeIds(string $entityType, array $attributeCodes): array
     {
+        if (!$attributeCodes) {
+            return [];
+        }
+
         $select = $this->sql->select()
             ->from(['attribute' => 'eav_attribute'])
             ->columns(['attribute_code', 'attribute_id'])
@@ -359,6 +412,10 @@ class MagentoEavInfo
 
     public function fetchDefaultEntityAttributeSet(string ...$entityTypes): array
     {
+        if (!$entityTypes) {
+            return [];
+        }
+
         $select = $this->sql->select()
             ->from('eav_entity_type')
             ->columns(['entity_type_code', 'default_attribute_set_id'])
@@ -393,5 +450,143 @@ class MagentoEavInfo
         }
 
         return $results;
+    }
+
+    public function fetchAttributeLabels(array $attributeCodes): iterable
+    {
+        if (!$attributeCodes) {
+            return;
+        }
+
+        $select = $this->sql->select(['label' => 'eav_attribute_label'])
+            ->columns(['label' => 'value'])
+            ->join(
+                ['attribute' => 'eav_attribute'],
+                'attribute.attribute_id = label.attribute_id',
+                ['attribute' => 'attribute_code']
+            )
+            ->join(
+                ['entity_type' => 'eav_entity_type'],
+                'entity_type.entity_type_id = attribute.entity_type_id',
+                []
+            )
+            ->join(
+                ['store' => 'store'],
+                'store.store_id = label.store_id',
+                ['store' => 'code']
+            )
+            ->where(static function (Where $where) use ($attributeCodes): void {
+                $where->equalTo('entity_type.entity_type_code', 'catalog_product');
+                $where->greaterThan('label.store_id', 0);
+                $where->in('attribute.attribute_code', $attributeCodes);
+            })
+            ->order(['attribute.attribute_code ASC', 'store.store_id ASC']);
+
+        foreach ($this->sql->prepareStatementForSqlObject($select)->execute() as $row) {
+            yield [
+                'attribute' => (string)$row['attribute'],
+                'store' => (string)$row['store'],
+                'label' => (string)($row['label'] ?? ''),
+            ];
+        }
+    }
+
+    public function fetchAttributeOptionLabels(array $attributeCodes): iterable
+    {
+        if (!$attributeCodes) {
+            return;
+        }
+
+        $select = $this->sql->select(['option_value' => 'eav_attribute_option_value'])
+            ->columns(['label' => 'value'])
+            ->join(
+                ['option' => 'eav_attribute_option'],
+                'option.option_id = option_value.option_id',
+                []
+            )
+            ->join(
+                ['default_value' => 'eav_attribute_option_value'],
+                (new Predicate())
+                    ->literal('default_value.option_id = option.option_id')
+                    ->equalTo('default_value.store_id', 0),
+                ['option' => 'value']
+            )
+            ->join(
+                ['attribute' => 'eav_attribute'],
+                'attribute.attribute_id = option.attribute_id',
+                ['attribute' => 'attribute_code']
+            )
+            ->join(
+                ['entity_type' => 'eav_entity_type'],
+                'entity_type.entity_type_id = attribute.entity_type_id',
+                []
+            )
+            ->join(
+                ['store' => 'store'],
+                'store.store_id = option_value.store_id',
+                ['store' => 'code']
+            )
+            ->where(static function (Where $where) use ($attributeCodes): void {
+                $where->equalTo('entity_type.entity_type_code', 'catalog_product');
+                $where->greaterThan('option_value.store_id', 0);
+                $where->in('attribute.attribute_code', $attributeCodes);
+            })
+            ->order(['attribute.attribute_code ASC', 'option.sort_order ASC', 'option.option_id ASC', 'store.store_id ASC']);
+
+        foreach ($this->sql->prepareStatementForSqlObject($select)->execute() as $row) {
+            yield [
+                'attribute' => (string)$row['attribute'],
+                'option' => (string)$row['option'],
+                'store' => (string)$row['store'],
+                'label' => (string)($row['label'] ?? ''),
+            ];
+        }
+    }
+
+    public function fetchAttributeOptionSwatches(array $attributeCodes): iterable
+    {
+        if (!$attributeCodes || !$this->hasTable('eav_attribute_option_swatch')) {
+            return;
+        }
+
+        $select = $this->sql->select(['swatch' => 'eav_attribute_option_swatch'])
+            ->columns(['swatch_type' => 'type', 'value'])
+            ->join(
+                ['option' => 'eav_attribute_option'],
+                'option.option_id = swatch.option_id',
+                []
+            )
+            ->join(
+                ['default_value' => 'eav_attribute_option_value'],
+                (new Predicate())
+                    ->literal('default_value.option_id = option.option_id')
+                    ->equalTo('default_value.store_id', 0),
+                ['option' => 'value']
+            )
+            ->join(
+                ['attribute' => 'eav_attribute'],
+                'attribute.attribute_id = option.attribute_id',
+                ['attribute' => 'attribute_code']
+            )
+            ->join(
+                ['entity_type' => 'eav_entity_type'],
+                'entity_type.entity_type_id = attribute.entity_type_id',
+                []
+            )
+            ->where(static function (Where $where) use ($attributeCodes): void {
+                $where->equalTo('entity_type.entity_type_code', 'catalog_product');
+                $where->equalTo('swatch.store_id', 0);
+                $where->in('attribute.attribute_code', $attributeCodes);
+            })
+            ->order(['attribute.attribute_code ASC', 'option.sort_order ASC', 'option.option_id ASC']);
+
+        foreach ($this->sql->prepareStatementForSqlObject($select)->execute() as $row) {
+            yield [
+                'attribute' => (string)$row['attribute'],
+                'option' => (string)$row['option'],
+                'swatch_type' => (int)$row['swatch_type'],
+                'value' => (string)($row['value'] ?? ''),
+            ];
+        }
     }
 }

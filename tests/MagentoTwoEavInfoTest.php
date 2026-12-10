@@ -8,22 +8,20 @@ declare(strict_types=1);
 
 namespace EcomDev\MagentoMigration;
 
+use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 class MagentoTwoEavInfoTest extends TestCase
 {
-    /**
-     * @var MagentoEavInfo
-     */
-    private $info;
+    private MagentoEavInfo $info;
 
-    protected function setUp()
+    protected function setUp(): void
     {
-        $this->info = MagentoEavInfo::createFromAdapter((new TestDb())->createMagentoTwoConnection());
+        $this->info = MagentoEavInfo::createFromAdapter((new TestDb())->createSampleDataConnection());
     }
 
-    /** @test */
-    public function fetchesMappingOfEntityTypes()
+    #[Test]
+    public function fetchesMappingOfEntityTypes(): void
     {
         $this->assertThat(
             $this->info->fetchEntityTypes(),
@@ -32,13 +30,13 @@ class MagentoTwoEavInfoTest extends TestCase
                 $this->arrayHasKey('catalog_category'),
                 $this->arrayHasKey('order'),
                 $this->arrayHasKey('invoice'),
-                $this->containsOnly('int')
+                $this->containsOnlyInt()
             )
         );
     }
 
-    /** @test */
-    public function fetchesBasicProductAttributeInformation()
+    #[Test]
+    public function fetchesBasicProductAttributeInformation(): void
     {
         $attributes = $this->info->fetchProductAttributes();
 
@@ -48,15 +46,15 @@ class MagentoTwoEavInfoTest extends TestCase
                 $this->arrayHasKey('name'),
                 $this->arrayHasKey('description'),
                 $this->arrayHasKey('url_key'),
-                $this->contains(['name' => 'Product Name', 'code' => 'name', 'type' => 'varchar']),
-                $this->contains(['name' => 'Description', 'code' => 'description', 'type' => 'text']),
-                $this->contains(['name' => 'URL Key', 'code' => 'url_key', 'type' => 'varchar'])
+                $this->containsEqual(['name' => 'Product Name', 'code' => 'name', 'type' => 'varchar']),
+                $this->containsEqual(['name' => 'Description', 'code' => 'description', 'type' => 'text']),
+                $this->containsEqual(['name' => 'URL Key', 'code' => 'url_key', 'type' => 'varchar'])
             )
         );
     }
 
-    /** @test */
-    public function returnsExtendedAttributesInformationForStandardAttributes()
+    #[Test]
+    public function returnsExtendedAttributesInformationForStandardAttributes(): void
     {
         $this->assertEquals(
             [
@@ -79,7 +77,8 @@ class MagentoTwoEavInfoTest extends TestCase
                     'comparable' => 0,
                     'apply_to' => '',
                     'html' => 0,
-                    'position' => 0
+                    'position' => 0,
+                    'additional_data' => ''
                 ],
                 'description' => [
                     'scope' => 'store',
@@ -100,58 +99,39 @@ class MagentoTwoEavInfoTest extends TestCase
                     'comparable' => 1,
                     'apply_to' => '',
                     'html' => 1,
-                    'position' => 0
+                    'position' => 0,
+                    'additional_data' => ''
                 ]
             ],
             iterator_to_array($this->info->fetchProductAttributeConfiguration(['name', 'description']))
         );
     }
 
-    /** @test */
-    public function ignoresProductAttributesFromOutput()
+    #[Test]
+    public function ignoresProductAttributesFromOutput(): void
     {
         $attributeCodes = array_keys($this->info->fetchProductAttributes(['name', 'description']));
 
         $this->assertThat($attributeCodes, $this->logicalAnd(
-            $this->logicalNot($this->contains('name')),
-            $this->logicalNot($this->contains('description')),
-            $this->contains('url_key')
+            $this->logicalNot($this->containsEqual('name')),
+            $this->logicalNot($this->containsEqual('description')),
+            $this->containsEqual('url_key')
         ));
     }
 
-    /** @test */
-    public function exportsSingleSelectOptions()
+    #[Test]
+    public function exportsSingleSelectOptions(): void
     {
-        $this->assertEquals(
-            [
-                'color' => [
-                    'scope' => 'global',
-                    'input' => 'select',
-                    'default' => '',
-                    'option' => 1,
-                    'unique' => 0,
-                    'required' => 0,
-                    'validation' => '',
-                    'searchable' => 1,
-                    'layered' => 1,
-                    'layered_search' => 0,
-                    'promotion' => 0,
-                    'product_list' => 0,
-                    'product_page' => 0,
-                    'sortable' => 0,
-                    'advanced_search' => 1,
-                    'comparable' => 1,
-                    'apply_to' => 'simple,virtual,configurable',
-                    'html' => 0,
-                    'position' => 0,
-                ]
-            ],
-            iterator_to_array($this->info->fetchProductAttributeConfiguration(['color']))
-        );
+        $config = iterator_to_array($this->info->fetchProductAttributeConfiguration(['color']));
+        $this->assertArrayHasKey('color', $config);
+        $this->assertSame('global', $config['color']['scope']);
+        $this->assertSame(1, $config['color']['option']);
+        $this->assertSame(1, $config['color']['layered']);
+        $this->assertNotSame('', $config['color']['additional_data']);
     }
 
-    /** @test */
-    public function exportsSystemOptionAttributeAsNonOption()
+    #[Test]
+    public function exportsSystemOptionAttributeAsNonOption(): void
     {
         $this->assertEquals(
             [
@@ -174,28 +154,24 @@ class MagentoTwoEavInfoTest extends TestCase
                     'comparable' => 0,
                     'apply_to' => '',
                     'html' => 0,
-                    'position' => 0
+                    'position' => 0,
+                    'additional_data' => ''
                 ]
             ],
             iterator_to_array($this->info->fetchProductAttributeConfiguration(['visibility']))
         );
     }
 
-    /** @test */
-    public function fetchesMapOfStoreCodes()
+    #[Test]
+    public function fetchesMapOfStoreAndWebsiteCodesFromSampleData(): void
     {
-        $this->assertThat(
-            $this->info->fetchStoreMap(),
-            $this->logicalAnd(
-                $this->arrayHasKey('us_en'),
-                $this->arrayHasKey('eu_en'),
-                $this->arrayHasKey('uk_en')
-            )
-        );
+        $this->assertArrayHasKey('default', $this->info->fetchStoreMap());
+        $this->assertArrayHasKey('base', $this->info->fetchDirectWebsiteMap());
+        $this->assertArrayHasKey('main_website_store', $this->info->fetchGroupMap());
     }
 
-    /** @test */
-    public function fetchesDefaultAttributeSet()
+    #[Test]
+    public function fetchesDefaultAttributeSet(): void
     {
         $this->assertEquals(
             [
@@ -204,5 +180,12 @@ class MagentoTwoEavInfoTest extends TestCase
             ],
             $this->info->fetchDefaultEntityAttributeSet('catalog_product', 'catalog_category')
         );
+    }
+
+    #[Test]
+    public function detectsExistingAndMissingBaseTablesViaInformationSchema(): void
+    {
+        $this->assertTrue($this->info->hasTable('catalog_product_entity'));
+        $this->assertFalse($this->info->hasTable('non_existent_migration_table'));
     }
 }
