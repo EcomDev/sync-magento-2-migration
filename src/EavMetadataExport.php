@@ -55,6 +55,7 @@ class EavMetadataExport
             'apply_to',
             'html',
             'position',
+            'additional_data',
         ]);
 
         $attributes = $this->fetchAttributes();
@@ -81,7 +82,7 @@ class EavMetadataExport
      */
     private function fetchAttributes(): array
     {
-        if (!$this->attributes) {
+        if ($this->attributes === null) {
             $this->attributes = $this->eavInfo->fetchProductAttributes(['media_gallery']);
         }
 
@@ -107,5 +108,35 @@ class EavMetadataExport
             }
         }
 
+    }
+
+    public function exportAttributeLabels(string $targetFile = 'attribute_label.csv'): void
+    {
+        $writer = $this->csvFactory->createWriter($targetFile, ['attribute', 'store', 'label']);
+        $attributeCodes = array_keys($this->fetchAttributes());
+
+        foreach ($this->eavInfo->fetchAttributeLabels($attributeCodes) as $row) {
+            $writer->write($row);
+        }
+    }
+
+    public function exportAttributeOptionLabels(string $targetFile = 'attribute_option_label.csv'): void
+    {
+        $writer = $this->csvFactory->createWriter($targetFile, ['attribute', 'option', 'store', 'label']);
+        $attributeCodes = array_keys($this->fetchAttributes());
+
+        foreach ($this->eavInfo->fetchAttributeOptionLabels($attributeCodes) as $row) {
+            $writer->write($row);
+        }
+    }
+
+    public function exportAttributeOptionSwatches(string $targetFile = 'attribute_option_swatch.csv'): void
+    {
+        $writer = $this->csvFactory->createWriter($targetFile, ['attribute', 'option', 'swatch_type', 'value']);
+        $attributeCodes = array_keys($this->fetchAttributes());
+
+        foreach ($this->eavInfo->fetchAttributeOptionSwatches($attributeCodes) as $row) {
+            $writer->write($row);
+        }
     }
 }

@@ -9,63 +9,49 @@ declare(strict_types=1);
 namespace EcomDev\MagentoMigration;
 
 use EcomDev\MagentoMigration\Sql\InsertOnDuplicate;
+use EcomDev\MagentoMigration\Sql\Transaction;
 use Generator;
 use Laminas\Db\Adapter\Adapter;
-use Laminas\Db\Adapter\Driver\ConnectionInterface;
 use Laminas\Db\Sql\Insert;
 use Laminas\Db\Sql\Sql;
 use Laminas\Db\Sql\Where;
 
 class EavMetadataImport
 {
-    /**
-     * @var Sql
-     */
-    private $sql;
+    private const int LABEL_BATCH_SIZE = 1000;
 
-    /**
-     * @var MagentoEavInfo
-     */
-    private $eavInfo;
+    private const array DEFAULT_ATTRIBUTE_MODELS = [
+        'source_model' => [
+            'boolean' => 'Magento\Eav\Model\Entity\Attribute\Source\Boolean',
+        ],
+        'backend_model' => [
+            'multiselect' => 'Magento\Eav\Model\Entity\Attribute\Backend\ArrayBackend',
+            'price' => 'Magento\Catalog\Model\Product\Attribute\Backend\Price',
+            'date' => 'Magento\Eav\Model\Entity\Attribute\Backend\Datetime',
+        ],
+    ];
 
-    /**
-     * @var ConnectionInterface
-     */
-    private $connection;
-
-    public function __construct(Sql $sql, MagentoEavInfo $eavInfo, ConnectionInterface $connection)
-    {
-        $this->sql = $sql;
-        $this->eavInfo = $eavInfo;
-        $this->connection = $connection;
+    public function __construct(
+        private readonly Sql $sql,
+        private readonly MagentoEavInfo $eavInfo
+    ) {
     }
 
     public static function createFromAdapter(Adapter $adapter): self
     {
-        $sql = new Sql($adapter);
-
-        return new self($sql, MagentoEavInfo::createFromAdapter($adapter), $adapter->getDriver()->getConnection());
-    }
-
-    private function transactional(callable $action)
-    {
-        $this->connection->beginTransaction();
-        try {
-            $action();
-            $this->connection->commit();
-        } catch (\Throwable $exception) {
-            $this->connection->rollback();
-            throw $exception;
-        }
+        return new self(new Sql($adapter), MagentoEavInfo::createFromAdapter($adapter));
     }
 
     public function importAttributes(iterable $attributes)
     {
         $attributeIds = $this->eavInfo->fetchAllProductAttributeIds();
         $entityTypes = $this->eavInfo->fetchEntityTypes();
+        $productEntityTypeId = $entityTypes['catalog_product'];
+        $existingAttributeModels = $this->fetchExistingAttributeModels($productEntityTypeId);
+        $existingAdditionalData = $this->fetchExistingAdditionalData(array_values($attributeIds));
 
-        $this->transactional(
-            function () use ($attributes, $attributeIds, $entityTypes) {
+        Transaction::run($this->sql,
+            function () use ($attributes, $attributeIds, $productEntityTypeId, $existingAttributeModels, $existingAdditionalData) {
                 $additionalDataInsert = InsertOnDuplicate::create(
                     'catalog_eav_attribute',
                     [
@@ -110,21 +96,32 @@ class EavMetadataImport
                     )
                 ;
 
+                $scopeMap = [
+                    'global' => '1',
+                    'store' => '0',
+                    'website' => '2',
+                ];
+
                 foreach ($attributes as $info) {
                     if (!isset($attributeIds[$info['code']])) {
-                        $attributeIds[$info['code']] = $this->createAttribute($info, $entityTypes['catalog_product']);
+                        $attributeId = $this->createAttribute($info, $productEntityTypeId);
+                        $attributeIds[$info['code']] = $attributeId;
+                    } else {
+                        $attributeId = $attributeIds[$info['code']];
+                        $this->updateAttribute(
+                            $attributeId,
+                            $info,
+                            $existingAttributeModels[$attributeId] ?? []
+                        );
                     }
 
-                    $this->updateAttribute($attributeIds[$info['code']], $info);
+                    $additionalData = $info['additional_data'] ?? $existingAdditionalData[$attributeId] ?? null;
+                    $additionalData = $additionalData !== '' ? $additionalData : null;
 
-                    $scopeMap = [
-                        'global' => '1',
-                        'store' => '0',
-                        'website' => '2',
-                    ];
+                    $isWysiwygEnabled = $info['input'] === 'textarea' ? $info['html'] : 0;
 
-                    $additionalDataInsert->withRow(
-                        $attributeIds[$info['code']],
+                    $additionalDataInsert = $additionalDataInsert->withRow(
+                        $attributeId,
                         $scopeMap[$info['scope']],
                         $info['searchable'],
                         $info['layered'],
@@ -136,12 +133,12 @@ class EavMetadataImport
                         $info['product_list'],
                         $info['sortable'],
                         $info['apply_to'],
-                        $info['html'],
+                        $isWysiwygEnabled,
                         $info['advanced_search'],
                         $info['promotion'],
                         $info['position'],
-                        $info['additional_data'] ?? ''
-                    );
+                        $additionalData
+                    )->flushIfLimitReached($this->sql);
                 }
 
                 $additionalDataInsert->executeIfNotEmpty($this->sql);
@@ -151,7 +148,7 @@ class EavMetadataImport
 
     public function importAttributeSets(iterable $attributeSets)
     {
-        $this->transactional(
+        Transaction::run($this->sql,
             function () use ($attributeSets) {
                 $defaultSets = [];
                 $otherSets =[];
@@ -255,69 +252,117 @@ class EavMetadataImport
         return (int)$attributeSetId;
     }
 
-    private function fetchAttributeIds(array $existingAttributes): array
+    /**
+     * @return array<int, array{source_model: ?string, backend_model: ?string}>
+     */
+    private function fetchExistingAttributeModels(int $entityTypeId): array
     {
         $select = $this->sql->select('eav_attribute')
-            ->columns(['attribute_code', 'attribute_id'])
-            ->where(
-                function (Where $where) use ($existingAttributes) {
-                    $where->in('attribute_code', array_keys($existingAttributes));
-                }
-            )
-        ;
+            ->columns(['attribute_id', 'source_model', 'backend_model'])
+            ->where(['entity_type_id' => $entityTypeId]);
 
         $result = [];
-
         foreach ($this->sql->prepareStatementForSqlObject($select)->execute() as $row) {
-            $result[$row['attribute_code']] = (int)$row['attribute_id'];
+            $result[(int)$row['attribute_id']] = [
+                'source_model' => $row['source_model'] !== null ? (string)$row['source_model'] : null,
+                'backend_model' => $row['backend_model'] !== null ? (string)$row['backend_model'] : null,
+            ];
         }
 
         return $result;
     }
 
-    private function createAttribute($attributeInfo, int $entityTypeId): int
+    /**
+     * @param list<int> $attributeIds
+     * @return array<int, ?string>
+     */
+    private function fetchExistingAdditionalData(array $attributeIds): array
+    {
+        if (!$attributeIds) {
+            return [];
+        }
+
+        $result = [];
+        foreach (array_chunk($attributeIds, 1000) as $chunk) {
+            $select = $this->sql->select('catalog_eav_attribute')
+                ->columns(['attribute_id', 'additional_data'])
+                ->where(['attribute_id' => $chunk]);
+
+            foreach ($this->sql->prepareStatementForSqlObject($select)->execute() as $row) {
+                $result[(int)$row['attribute_id']] = $row['additional_data'] !== null ? (string)$row['additional_data'] : null;
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * @param array{source_model?: ?string, backend_model?: ?string} $existingModels
+     * @return array<string, string>
+     */
+    private function resolveMissingAttributeModels(string $frontendInput, array $existingModels): array
+    {
+        $missing = [];
+        foreach (self::DEFAULT_ATTRIBUTE_MODELS as $column => $modelsByInput) {
+            $defaultModel = $modelsByInput[$frontendInput] ?? null;
+            $existingModel = $existingModels[$column] ?? null;
+            if ($defaultModel !== null && ($existingModel === null || $existingModel === '')) {
+                $missing[$column] = $defaultModel;
+            }
+        }
+
+        return $missing;
+    }
+
+    /**
+     * @param array<string, mixed> $attributeInfo
+     * @param array{source_model?: ?string, backend_model?: ?string} $existingModels
+     * @return array<string, mixed>
+     */
+    private function buildAttributeValues(array $attributeInfo, array $existingModels = []): array
+    {
+        return [
+            'attribute_code' => $attributeInfo['code'],
+            'backend_type' => $attributeInfo['type'],
+            'frontend_input' => $attributeInfo['input'],
+            'frontend_label' => $attributeInfo['name'],
+            'frontend_class' => $attributeInfo['validation'],
+            'is_required' => $attributeInfo['required'],
+            'default_value' => $attributeInfo['default'],
+            'is_unique' => $attributeInfo['unique'],
+        ] + $this->resolveMissingAttributeModels((string)$attributeInfo['input'], $existingModels);
+    }
+
+    private function createAttribute(array $attributeInfo, int $entityTypeId): int
     {
         $insert = $this->sql->insert('eav_attribute')->values(
-            [
-                'attribute_code' => $attributeInfo['code'],
-                'backend_type' => $attributeInfo['type'],
-                'frontend_input' => $attributeInfo['input'],
-                'frontend_label' => $attributeInfo['name'],
-                'frontend_class' => $attributeInfo['validation'],
-                'is_required' => $attributeInfo['required'],
+            $this->buildAttributeValues($attributeInfo) + [
+                'backend_model' => null,
+                'source_model' => null,
                 'is_user_defined' => 1,
-                'default_value' => $attributeInfo['default'],
-                'is_unique' => $attributeInfo['unique'],
                 'entity_type_id' => $entityTypeId,
             ],
             Insert::VALUES_SET
-        )
-        ;
+        );
 
         return (int)$this->sql->prepareStatementForSqlObject($insert)->execute()->getGeneratedValue();
     }
 
-    private function updateAttribute(int $attributeId, $attributeInfo)
-    {
-        $update = $this->sql->update('eav_attribute')->set(
-            [
-                'attribute_code' => $attributeInfo['code'],
-                'backend_type' => $attributeInfo['type'],
-                'frontend_input' => $attributeInfo['input'],
-                'frontend_label' => $attributeInfo['name'],
-                'frontend_class' => $attributeInfo['validation'],
-                'is_required' => $attributeInfo['required'],
-                'default_value' => $attributeInfo['default'],
-                'is_unique' => $attributeInfo['unique'],
-            ],
-            Insert::VALUES_SET
-        )
+    /**
+     * @param array{source_model?: ?string, backend_model?: ?string} $existingModels
+     */
+    private function updateAttribute(
+        int $attributeId,
+        array $attributeInfo,
+        array $existingModels = []
+    ): void {
+        $update = $this->sql->update('eav_attribute')
+            ->set($this->buildAttributeValues($attributeInfo, $existingModels))
             ->where(
                 function (Where $where) use ($attributeId) {
                     $where->equalTo('attribute_id', $attributeId);
                 }
-            )
-        ;
+            );
 
         $this->sql->prepareStatementForSqlObject($update)->execute();
     }
@@ -411,7 +456,7 @@ class EavMetadataImport
         $setsToCreate = array_unique($setsToCreate);
         $groupsToCreate = array_unique($groupsToCreate, SORT_REGULAR);
 
-        $attributeIds = $this->fetchAttributeIds($attributeCodes);
+        $attributeIds = $this->eavInfo->fetchAttributeIds('catalog_product', array_keys($attributeCodes));
 
         foreach ($setsToCreate as $set) {
             $existingAttributeSets[$set]['id'] = $this->createAttributeSet(
@@ -472,13 +517,13 @@ class EavMetadataImport
 
             $existingAttributeSets[$row['set']]['groups'][$row['group']]['attributes'][$row['attribute']] = $position;
 
-            $attributeStatement->withRow(
+            $attributeStatement = $attributeStatement->withRow(
                 $entityTypes['catalog_product'],
                 $existingAttributeSets[$row['set']]['id'],
                 $existingAttributeSets[$row['set']]['groups'][$row['group']]['id'],
                 $attributeIds[$row['attribute']],
                 $position
-            );
+            )->flushIfLimitReached($this->sql);
         }
 
         $attributeStatement->executeIfNotEmpty($this->sql);
@@ -503,7 +548,7 @@ class EavMetadataImport
 
     public function importAttributeOptions(iterable $options)
     {
-        $this->transactional(
+        Transaction::run($this->sql,
             function () use ($options) {
                 $this->importAttributeOptionsIntoDatabase($options);
             }
@@ -512,7 +557,7 @@ class EavMetadataImport
 
     public function importAttributeOptionSwatches(iterable $options)
     {
-        $this->transactional(
+        Transaction::run($this->sql,
             function () use ($options) {
                 $this->importAttributeOptionSwatchesInDatabase($options);
             }
@@ -525,9 +570,12 @@ class EavMetadataImport
      */
     private function importAttributeOptionsIntoDatabase(iterable $options): void
     {
-        $attributeIds = $this->fetchAttributeIds($this->eavInfo->fetchProductAttributes());
+        $attributeIds = $this->eavInfo->fetchAllProductAttributeIds();
+        if (!$attributeIds) {
+            return;
+        }
 
-        $existingOptions = $this->eavInfo->fetchAttributeOptions('catalog_product', array_keys($attributeIds));
+        $optionIdByAttributeValue = $this->fetchOptionIdMap(array_keys($attributeIds));
 
         $optionStatement = InsertOnDuplicate::create(
             'eav_attribute_option',
@@ -541,27 +589,38 @@ class EavMetadataImport
         ;
 
         foreach ($options as $option) {
-            if (!isset($attributeIds[$option['attribute']])) {
+            $attributeCode = (string)($option['attribute'] ?? '');
+            $optionValue = (string)($option['option'] ?? '');
+            if (!isset($attributeIds[$attributeCode]) || $optionValue === '') {
                 continue;
             }
 
-            $optionId = array_search($option['option'], $existingOptions[$option['attribute']] ?? []);
-            if (!$optionId) {
-                $optionId = $this->sql->prepareStatementForSqlObject(
+            $position = (int)($option['position'] ?? 0);
+            $optionId = $optionIdByAttributeValue[$attributeCode][$optionValue] ?? null;
+            if ($optionId === null) {
+                $optionId = (int)$this->sql->prepareStatementForSqlObject(
                     $this->sql->insert('eav_attribute_option')
-                        ->values(['attribute_id' => $attributeIds[$option['attribute']]])
+                        ->values([
+                            'attribute_id' => $attributeIds[$attributeCode],
+                            'sort_order' => $position,
+                        ])
                 )->execute()
                     ->getGeneratedValue()
                 ;
 
                 $this->sql->prepareStatementForSqlObject(
                     $this->sql->insert('eav_attribute_option_value')
-                        ->values(['option_id' => $optionId, 'value' => $option['option'], 'store_id' => 0])
+                        ->values(['option_id' => $optionId, 'value' => $optionValue, 'store_id' => 0])
                 )->execute()
                 ;
+
+                $optionIdByAttributeValue[$attributeCode][$optionValue] = $optionId;
+                continue;
             }
 
-            $optionStatement->withRow($optionId, $attributeIds[$option['attribute']], $option['position']);
+            $optionStatement = $optionStatement
+                ->withRow($optionId, $attributeIds[$attributeCode], $position)
+                ->flushIfLimitReached($this->sql);
         }
 
         $optionStatement->executeIfNotEmpty($this->sql);
@@ -569,9 +628,16 @@ class EavMetadataImport
 
     private function importAttributeOptionSwatchesInDatabase(iterable $options): void
     {
-        $attributeIds = $this->fetchAttributeIds($this->eavInfo->fetchProductAttributes());
+        if (!$this->eavInfo->hasTable('eav_attribute_option_swatch')) {
+            return;
+        }
 
-        $existingOptions = $this->eavInfo->fetchAttributeOptions('catalog_product', array_keys($attributeIds));
+        $attributeIds = $this->eavInfo->fetchAllProductAttributeIds();
+        if (!$attributeIds) {
+            return;
+        }
+
+        $optionIdByAttributeValue = $this->fetchOptionIdMap(array_keys($attributeIds));
 
         $optionStatement = InsertOnDuplicate::create(
             'eav_attribute_option_swatch',
@@ -586,18 +652,195 @@ class EavMetadataImport
         ;
 
         foreach ($options as $option) {
-            if (!isset($attributeIds[$option['attribute']])) {
+            $attributeCode = (string)($option['attribute'] ?? '');
+            $optionValue = (string)($option['option'] ?? '');
+            $optionId = $optionIdByAttributeValue[$attributeCode][$optionValue] ?? null;
+            if ($optionId === null) {
                 continue;
             }
 
-            $optionId = array_search($option['option'], $existingOptions[$option['attribute']] ?? []);
-            if (!$optionId) {
-                continue;
-            }
-
-            $optionStatement->withRow($optionId, 0, (int)$option['swatch_type'], $option['value']);
+            $optionStatement = $optionStatement
+                ->withRow($optionId, 0, (int)$option['swatch_type'], $option['value'])
+                ->flushIfLimitReached($this->sql);
         }
 
         $optionStatement->executeIfNotEmpty($this->sql);
+    }
+
+    public function importAttributeLabels(iterable $rows): void
+    {
+        $attributeIds = $this->eavInfo->fetchAllProductAttributeIds();
+        $storeMap = $this->eavInfo->fetchStoreMap();
+
+        $deduped = [];
+        $targetAttributeIds = [];
+        foreach ($rows as $row) {
+            $code = (string)($row['attribute'] ?? '');
+            $store = (string)($row['store'] ?? '');
+            $label = (string)($row['label'] ?? '');
+
+            if ($code === '' || !isset($attributeIds[$code]) || $store === '' || !isset($storeMap[$store])) {
+                continue;
+            }
+
+            $attributeId = $attributeIds[$code];
+            $storeId = $storeMap[$store];
+            $targetAttributeIds[$attributeId] = $attributeId;
+            $deduped[$attributeId . '|' . $storeId] = [$attributeId, $storeId, $label];
+        }
+
+        if (!$deduped) {
+            return;
+        }
+
+        $this->syncStoreScopedLabels(
+            table: 'eav_attribute_label',
+            primaryKeyColumn: 'attribute_label_id',
+            entityIdColumn: 'attribute_id',
+            targetEntityIds: array_values($targetAttributeIds),
+            dedupedLabels: $deduped,
+            deleteOnEmptyLabel: true
+        );
+    }
+
+    public function importAttributeOptionLabels(iterable $rows): void
+    {
+        $attributeIds = $this->eavInfo->fetchAllProductAttributeIds();
+        if (!$attributeIds) {
+            return;
+        }
+
+        $optionIdByAttributeValue = $this->fetchOptionIdMap(array_keys($attributeIds));
+        $storeMap = $this->eavInfo->fetchStoreMap();
+
+        $deduped = [];
+        $targetOptionIds = [];
+        foreach ($rows as $row) {
+            $attributeCode = (string)($row['attribute'] ?? '');
+            $optionName = (string)($row['option'] ?? '');
+            $store = (string)($row['store'] ?? '');
+            $label = (string)($row['label'] ?? '');
+
+            if (
+                $attributeCode === ''
+                || $optionName === ''
+                || $label === ''
+                || !isset($optionIdByAttributeValue[$attributeCode][$optionName])
+                || !isset($storeMap[$store])
+            ) {
+                continue;
+            }
+
+            $optionId = $optionIdByAttributeValue[$attributeCode][$optionName];
+            $storeId = $storeMap[$store];
+            $targetOptionIds[$optionId] = $optionId;
+            $deduped[$optionId . '|' . $storeId] = [$optionId, $storeId, $label];
+        }
+
+        if (!$deduped) {
+            return;
+        }
+
+        $this->syncStoreScopedLabels(
+            table: 'eav_attribute_option_value',
+            primaryKeyColumn: 'value_id',
+            entityIdColumn: 'option_id',
+            targetEntityIds: array_values($targetOptionIds),
+            dedupedLabels: $deduped,
+            deleteOnEmptyLabel: false
+        );
+    }
+
+    /**
+     * @param list<int> $targetEntityIds
+     * @param array<string, array{0: int, 1: int, 2: string}> $dedupedLabels
+     */
+    private function syncStoreScopedLabels(
+        string $table,
+        string $primaryKeyColumn,
+        string $entityIdColumn,
+        array $targetEntityIds,
+        array $dedupedLabels,
+        bool $deleteOnEmptyLabel
+    ): void {
+        Transaction::run($this->sql, function () use (
+            $table,
+            $primaryKeyColumn,
+            $entityIdColumn,
+            $targetEntityIds,
+            $dedupedLabels,
+            $deleteOnEmptyLabel
+        ): void {
+            $existing = [];
+            $idsToDelete = [];
+            foreach (array_chunk($targetEntityIds, self::LABEL_BATCH_SIZE) as $chunk) {
+                $select = $this->sql->select($table)
+                    ->columns([$primaryKeyColumn, $entityIdColumn, 'store_id'])
+                    ->where(static function (Where $where) use ($entityIdColumn, $chunk): void {
+                        $where->greaterThan('store_id', 0);
+                        $where->in($entityIdColumn, $chunk);
+                    })
+                    ->order($primaryKeyColumn . ' ASC');
+
+                foreach ($this->sql->prepareStatementForSqlObject($select)->execute() as $row) {
+                    $key = (int)$row[$entityIdColumn] . '|' . (int)$row['store_id'];
+                    if (isset($existing[$key])) {
+                        $idsToDelete[] = (int)$row[$primaryKeyColumn];
+                    } else {
+                        $existing[$key] = (int)$row[$primaryKeyColumn];
+                    }
+                }
+            }
+
+            $rowsToUpsert = [];
+            foreach ($dedupedLabels as $key => [$entityId, $storeId, $label]) {
+                if ($deleteOnEmptyLabel && $label === '') {
+                    if (isset($existing[$key])) {
+                        $idsToDelete[] = $existing[$key];
+                    }
+                    continue;
+                }
+
+                $rowsToUpsert[] = [$existing[$key] ?? null, $entityId, $storeId, $label];
+            }
+
+            foreach (array_chunk($idsToDelete, self::LABEL_BATCH_SIZE) as $deleteChunk) {
+                $delete = $this->sql->delete($table)
+                    ->where([$primaryKeyColumn => $deleteChunk]);
+                $this->sql->prepareStatementForSqlObject($delete)->execute();
+            }
+
+            $insert = InsertOnDuplicate::create(
+                $table,
+                [$primaryKeyColumn, $entityIdColumn, 'store_id', 'value']
+            )->onDuplicate(['value']);
+
+            foreach ($rowsToUpsert as [$primaryKeyId, $entityId, $storeId, $label]) {
+                $insert = $insert
+                    ->withRow($primaryKeyId, $entityId, $storeId, $label)
+                    ->flushIfLimitReached($this->sql);
+            }
+
+            $insert->executeIfNotEmpty($this->sql);
+        });
+    }
+
+    /**
+     * @param list<string> $attributeCodes
+     * @return array<string, array<string, int>>
+     */
+    private function fetchOptionIdMap(array $attributeCodes): array
+    {
+        $existingOptions = $this->eavInfo->fetchAttributeOptions('catalog_product', $attributeCodes);
+        $optionIdByAttributeValue = [];
+        foreach ($existingOptions as $attributeCode => $optionMap) {
+            foreach ($optionMap as $optionId => $optionValue) {
+                if ($optionValue !== null) {
+                    $optionIdByAttributeValue[$attributeCode][(string)$optionValue] = (int)$optionId;
+                }
+            }
+        }
+
+        return $optionIdByAttributeValue;
     }
 }
