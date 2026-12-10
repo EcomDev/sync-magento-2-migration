@@ -14,17 +14,11 @@ use Laminas\Db\Sql\Sql;
 
 class TableResolverFactory
 {
-    /**
-     * @var Sql
-     */
-    private $sql;
-
-    public function __construct(Sql $sql)
+    public function __construct(private readonly Sql $sql)
     {
-        $this->sql = $sql;
     }
 
-    public static function createFromAdapter(Adapter $adapter)
+    public static function createFromAdapter(Adapter $adapter): self
     {
         return new self(new Sql($adapter));
     }
@@ -40,7 +34,7 @@ class TableResolverFactory
         string $searchField,
         string $foreignField,
         IdResolver $foreignResolver
-    ) {
+    ): CombinedTableResolver {
         return new CombinedTableResolver(
             $this->sql,
             $tableName,

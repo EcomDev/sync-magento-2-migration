@@ -14,10 +14,10 @@ use Laminas\Db\Adapter\Driver\DriverInterface;
 use Laminas\Db\Adapter\Driver\StatementInterface;
 use Laminas\Db\Adapter\ParameterContainer;
 use Laminas\Db\Adapter\Platform\PlatformInterface;
-use Laminas\Db\Sql\InsertMultiple;
+use Laminas\Db\Sql\Insert;
 use Laminas\Db\Sql\Sql;
 
-class InsertOnDuplicate extends InsertMultiple
+class InsertOnDuplicate extends Insert
 {
     /**
      * @var string[]

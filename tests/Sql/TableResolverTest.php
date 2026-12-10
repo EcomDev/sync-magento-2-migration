@@ -10,6 +10,9 @@ namespace EcomDev\MagentoMigration\Sql;
 
 
 use EcomDev\MagentoMigration\TestDb;
+use EcomDev\MySQL2JSONL\Import\ImportMode;
+use Laminas\Db\Adapter\Adapter;
+use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Laminas\Db\Sql\Ddl\Column\Integer;
 use Laminas\Db\Sql\Ddl\Column\Varchar;
@@ -20,23 +23,38 @@ use Laminas\Db\Sql\Sql;
 
 class TableResolverTest extends TestCase
 {
+    private const array FIXTURE_TABLES = [
+        'some_table',
+        'another_table',
+        'table_with_numeric_text',
+    ];
+
     /** @var TableResolverFactory */
     private $resolverFactory;
 
     /** @var Sql */
     private $sql;
 
-    protected function setUp()
+    private TestDb $testDb;
+
+    private Adapter $connection;
+
+    protected function setUp(): void
     {
-        $connection = (new TestDb())
-            ->createMagentoTwoConnection();
+        $this->testDb = new TestDb();
+        $this->connection = $this->testDb->createMagentoTwoConnection();
 
-        $this->resolverFactory = TableResolverFactory::createFromAdapter($connection);
+        $this->resolverFactory = TableResolverFactory::createFromAdapter($this->connection);
 
-        $this->loadTableFixtures($connection);
+        $this->loadTableFixtures($this->connection);
+    }
+
+    protected function tearDown(): void
+    {
+        $this->dropFixtureTables($this->connection);
     }
     
-    /** @test */
+    #[Test]
     public function resolvesExistingValue()
     {
         $resolver = $this->resolverFactory->createSingleValueResolver('some_table', 'other', 'id');
@@ -56,7 +74,7 @@ class TableResolverTest extends TestCase
         );
     }
 
-    /** @test */
+    #[Test]
     public function resolvesNumericValues()
     {
         $resolver = $this->resolverFactory->createSingleValueResolver('table_with_numeric_text', 'numeric_text', 'id');
@@ -76,7 +94,7 @@ class TableResolverTest extends TestCase
         );
     }
 
-    /** @test */
+    #[Test]
     public function doesNotBreakAfterResolve()
     {
         $resolver = $this->resolverFactory->createSingleValueResolver('some_table', 'other', 'id');
@@ -90,7 +108,7 @@ class TableResolverTest extends TestCase
         $this->assertEquals(1, $resolver->resolve($second));
     }
 
-    /** @test */
+    #[Test]
     public function reusesUnresolvedYetValues()
     {
         $resolver = $this->resolverFactory->createSingleValueResolver('some_table', 'other', 'id');
@@ -98,7 +116,7 @@ class TableResolverTest extends TestCase
         $this->assertSame($resolver->unresolved('value1'), $resolver->unresolved('value1'));
     }
     
-    /** @test */
+    #[Test]
     public function unresolvedValuesResultInException()
     {
         $resolver = $this->resolverFactory->createSingleValueResolver('some_table', 'other', 'id');
@@ -113,7 +131,7 @@ class TableResolverTest extends TestCase
         $resolver->resolve($valueTwo);
     }
     
-    /** @test */
+    #[Test]
     public function insertOnDuplicateSupportsResolverAndSkipsItemsThatAreUnResolvable()
     {
         $resolver = $this->resolverFactory->createSingleValueResolver('some_table', 'other', 'id');
@@ -144,7 +162,7 @@ class TableResolverTest extends TestCase
         );
     }
 
-    /** @test */
+    #[Test]
     public function insertOnDuplicateWorksWellWithMutlipleValuesResoves()
     {
         $resolver = $this->resolverFactory->createSingleValueResolver('some_table', 'other', 'id');
@@ -187,7 +205,7 @@ class TableResolverTest extends TestCase
         );
     }
 
-    /** @test */
+    #[Test]
     public function allowsToInsertMultiTableReferenceForResolver()
     {
         $simpleResolver = $this->resolverFactory->createSingleValueResolver(
@@ -237,7 +255,7 @@ class TableResolverTest extends TestCase
         );
     }
 
-    /** @test */
+    #[Test]
     public function multiTableResolverDoesNotBreakAfterOriginalOneIsLost()
     {
         $simpleResolver = $this->resolverFactory->createSingleValueResolver(
@@ -262,7 +280,7 @@ class TableResolverTest extends TestCase
         $this->assertEquals(1, $resolver->resolve($resolvedInstance));
     }
 
-    /** @test */
+    #[Test]
     public function allowsToCreateAutoincrementedSingleTableResolver()
     {
         $resolver = $this->resolverFactory->createSingleValueResolver(
@@ -280,7 +298,54 @@ class TableResolverTest extends TestCase
         );
     }
 
-    /** @test */
+    #[Test]
+    public function resolvesValuesAcrossMultipleBatches(): void
+    {
+        $resolver = $this->resolverFactory->createSingleValueResolver('some_table', 'other', 'id')
+            ->withBatchSize(2);
+
+        $identifiers = [
+            $resolver->unresolved('value1'),
+            $resolver->unresolved('value3'),
+            $resolver->unresolved('value4'),
+        ];
+
+        $this->assertSame(
+            [1, 3, 4],
+            array_map(
+                static fn (Identifier $identifier): int => $resolver->resolve($identifier),
+                $identifiers
+            )
+        );
+    }
+
+    #[Test]
+    public function resolvesAutoIncrementedValuesAcrossMultipleBatches(): void
+    {
+        $resolver = $this->resolverFactory->createSingleValueResolver('some_table', 'other', 'id')
+            ->withBatchSize(2)
+            ->withAutoIncrement(['other' => 'value']);
+
+        $identifiers = [
+            $resolver->unresolved('value1'),
+            $resolver->unresolved('new_value_a'),
+            $resolver->unresolved('new_value_b'),
+            $resolver->unresolved('new_value_c'),
+        ];
+
+        $resolved = array_map(
+            static fn (Identifier $identifier): int => $resolver->resolve($identifier),
+            $identifiers
+        );
+
+        $this->assertSame(1, $resolved[0]);
+        $this->assertCount(4, array_unique($resolved));
+        $this->assertGreaterThan(1, $resolved[1]);
+        $this->assertGreaterThan($resolved[1], $resolved[2]);
+        $this->assertGreaterThan($resolved[2], $resolved[3]);
+    }
+
+    #[Test]
     public function allowsToSpecifyFiltersForSingleValueResolver()
     {
         $resolver = $this->resolverFactory
@@ -304,9 +369,7 @@ class TableResolverTest extends TestCase
     }
 
 
-    /**
-     * @test
-     */
+    #[Test]
     public function insertOnDuplicateAllowsToCreateFormattedFieldValues()
     {
         $resolver = $this->resolverFactory->createSingleValueResolver('some_table', 'other', 'id');
@@ -337,71 +400,44 @@ class TableResolverTest extends TestCase
         );
     }
 
-    /**
-     * @param \Laminas\Db\Adapter\Adapter $connection
-     *
-     */
-    protected function loadTableFixtures(\Laminas\Db\Adapter\Adapter $connection): void
+    protected function loadTableFixtures(Adapter $connection): void
     {
-        $connection->createStatement(sprintf('DROP TEMPORARY TABLE IF EXISTS %s', 'some_table'));
-        $connection->createStatement(sprintf('DROP TEMPORARY TABLE IF EXISTS %s', 'another_table'));
+        $this->sql = new Sql($connection);
+        $this->dropFixtureTables($connection);
 
-        $table = new CreateTable('some_table', true);
-        $table->addColumn(new Integer('id', false, null, ['identity' => true]))
+        $someTable = new CreateTable('some_table');
+        $someTable->addColumn(new Integer('id', false, null, ['identity' => true]))
             ->addColumn(new Varchar('other', 255))
             ->addConstraint(new PrimaryKey('id'))
-            ->addConstraint(new Index('other'))
-        ;
+            ->addConstraint(new Index('other'));
+        $connection->createStatement($this->sql->buildSqlString($someTable))->execute();
 
-
-
-        $this->sql = new Sql($connection);
-        $connection->createStatement($this->sql->buildSqlString($table))->execute();
-
-        $insert = InsertOnDuplicate::create('some_table', ['id', 'other'])
-            ->withRow( 1, 'value1')
-            ->withRow(3, 'value3')
-            ->withRow(4, 'value4')
-            ->withRow(8, 'value8')
-            ->withRow( 9, 'value9')
-        ;
-        $insert->executeIfNotEmpty($this->sql);
-
-        $table = new CreateTable('another_table', true);
-        $table->addColumn(new Integer('id', false, null, ['identity' => true]))
+        $anotherTable = new CreateTable('another_table');
+        $anotherTable->addColumn(new Integer('id', false, null, ['identity' => true]))
             ->addColumn(new Integer('other_id'))
             ->addColumn(new Varchar('second_other', 255))
             ->addConstraint(new PrimaryKey('id'))
-            ->addConstraint(new Index(['other_id', 'second_other']))
-        ;
+            ->addConstraint(new Index(['other_id', 'second_other']));
+        $connection->createStatement($this->sql->buildSqlString($anotherTable))->execute();
 
-        $connection->createStatement($this->sql->buildSqlString($table))->execute();
-
-        $insert = InsertOnDuplicate::create('another_table', ['id', 'other_id', 'second_other'])
-            ->withRow(1, '1', 'value1')
-            ->withRow(2, '3', 'value1')
-            ->withRow(4, '1', 'value2')
-            ->withRow(8, '4', 'value4')
-            ->withRow(9, '4', 'value5')
-        ;
-
-        $insert->executeIfNotEmpty($this->sql);
-
-        $table = new CreateTable('table_with_numeric_text', true);
-        $table->addColumn(new Integer('id', false, null, ['identity' => true]))
+        $numericTable = new CreateTable('table_with_numeric_text');
+        $numericTable->addColumn(new Integer('id', false, null, ['identity' => true]))
             ->addColumn(new Varchar('numeric_text', 255))
-            ->addConstraint(new PrimaryKey('id'))
-        ;
+            ->addConstraint(new PrimaryKey('id'));
+        $connection->createStatement($this->sql->buildSqlString($numericTable))->execute();
 
-        $connection->createStatement($this->sql->buildSqlString($table))->execute();
+        $this->testDb->importFixture(
+            dirname(__DIR__) . '/fixture/table-resolver',
+            ImportMode::Truncate,
+            $connection
+        );
+    }
 
-        $insert = InsertOnDuplicate::create('table_with_numeric_text', ['id', 'numeric_text'])
-            ->withRow(1, '000001')
-            ->withRow(2, '123')
-            ->withRow(3, '123-123')
-        ;
-
-        $insert->executeIfNotEmpty($this->sql);
+    private function dropFixtureTables(Adapter $connection): void
+    {
+        foreach (self::FIXTURE_TABLES as $table) {
+            $connection->createStatement($this->sql->buildSqlString(new DropTableIfExists($table)))->execute();
+        }
     }
 
     public function fetchTableData(string $tableName)
