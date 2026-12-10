@@ -8,13 +8,13 @@ declare(strict_types=1);
 
 namespace EcomDev\MagentoMigration;
 
+use EcomDev\MagentoMigration\Sql\DropTableIfExists;
 use Laminas\Db\Metadata\MetadataInterface;
 use Laminas\Db\Sql\Combine;
 use Laminas\Db\Sql\Ddl\Column\Integer;
 use Laminas\Db\Sql\Ddl\Column\Varchar;
 use Laminas\Db\Sql\Ddl\Constraint\PrimaryKey;
 use Laminas\Db\Sql\Ddl\CreateTable;
-use Laminas\Db\Sql\Ddl\DropTable;
 use Laminas\Db\Sql\Ddl\Index\Index;
 use Laminas\Db\Sql\Expression;
 use Laminas\Db\Sql\Predicate\Predicate;
@@ -161,7 +161,7 @@ class CategoryInfo
     {
         if ($this->mapTable) {
             $this->sql->getAdapter()->getDriver()->getConnection()->execute(
-                $this->sql->buildSqlString(new DropTable($this->mapTable))
+                $this->sql->buildSqlString(new DropTableIfExists($this->mapTable))
             );
         }
     }
@@ -249,7 +249,14 @@ class CategoryInfo
         $storeIds[''] = 0;
         $storeMap = array_flip($storeIds);
         $attributeIds = $this->eavInfo->fetchAttributeIds('catalog_category', $attributeCodes);
-        $attributeCodes = array_flip($attributeIds);
+        if (!$categoryIds || !$attributeIds) {
+            return;
+        }
+
+        $attributeCodeMap = array_flip($attributeIds);
+        $cmsBlockIdToIdentifier = in_array('landing_page', $attributeCodes, true)
+            ? $this->fetchCmsBlockIdToIdentifierMap()
+            : [];
 
         $tables = array_intersect([
             'catalog_category_entity_varchar',
@@ -273,13 +280,35 @@ class CategoryInfo
         foreach ($this->sql->prepareStatementForSqlObject(
             (new Combine())->union($selects, Select::QUANTIFIER_ALL)
         )->execute() as $row) {
+            $attributeCode = $attributeCodeMap[$row['attribute_id']];
+            $value = $row['value'];
+            if ($attributeCode === 'landing_page' && $value !== null) {
+                $value = $cmsBlockIdToIdentifier[$value] ?? $value;
+            }
+
             yield [
-                'attribute' => $attributeCodes[$row['attribute_id']],
+                'attribute' => $attributeCode,
                 'id' => $this->exportId($row['entity_id']),
-                'value' => $row['value'],
+                'value' => $value,
                 'store' => $this->storeMap[$storeMap[$row['store_id']]] ?? ''
             ];
         }
 
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function fetchCmsBlockIdToIdentifierMap(): array
+    {
+        $select = $this->sql->select('cms_block')
+            ->columns(['block_id', 'identifier']);
+
+        $map = [];
+        foreach ($this->sql->prepareStatementForSqlObject($select)->execute() as $row) {
+            $map[(int)$row['block_id']] = (string)$row['identifier'];
+        }
+
+        return $map;
     }
 }

@@ -24,8 +24,7 @@ use Laminas\Db\Sql\Where;
 
 class CategoryImport
 {
-    /** @var string */
-    private $mappingTable;
+    private ?string $mappingTable = null;
 
     private const ROOT_PATH = [1, 2];
 
@@ -118,6 +117,8 @@ class CategoryImport
         $entityInsert->executeIfNotEmpty($this->sql);
         $nameInsert->executeIfNotEmpty($this->sql);
         $isActiveInsert->executeIfNotEmpty($this->sql);
+
+        $this->recalculateChildrenCount();
     }
 
     public function importCategoryAttributes(iterable $categoryAttributes)
@@ -127,6 +128,7 @@ class CategoryImport
 
         $categoryMap = $this->resolveExternalCategoryIds();
         $storeMap = $this->info->fetchStoreMap();
+        $cmsBlockLookup = $this->fetchCmsBlockLookup();
 
         /** @var InsertOnDuplicate[] $attributeInserts */
         $attributeInserts = [];
@@ -143,14 +145,26 @@ class CategoryImport
             }
 
             $attribute = $attributeInfo[$row['attribute']];
+            $storeId = $row['store'] ? $storeMap[$row['store']] : 0;
+            $value = $row['value'];
+
+            if ($row['attribute'] === 'landing_page') {
+                $value = $value === '' ? null : $value;
+                if ($value !== null && !is_numeric($value)) {
+                    $value = $this->resolveCmsBlockId((string)$value, $storeId, $cmsBlockLookup);
+                    if ($value === null) {
+                        continue;
+                    }
+                }
+            }
 
             $insert = $attributeInserts[$attribute['type']];
 
             $insert->withRow(
                 $categoryMap[$row['id']],
                 $attribute['id'],
-                $row['store'] ? $storeMap[$row['store']] : 0,
-                $row['value']
+                $storeId,
+                $value
             );
 
             $insert->flushIfLimitReached($this->sql);
@@ -165,7 +179,7 @@ class CategoryImport
 
     public function createCategoryMapTableIfNotExists(): string
     {
-        if (!$this->mappingTable) {
+        if ($this->mappingTable === null) {
             $this->mappingTable = 'catalog_category_migration_m1_category_map';
 
             if (!in_array($this->mappingTable, $this->metadata->getTableNames())) {
@@ -179,6 +193,7 @@ class CategoryImport
                 $this->sql->getAdapter()->getDriver()->createStatement(
                     $this->sql->buildSqlString($table)
                 )->execute();
+                $this->info->resetTableCache();
             }
 
         }
@@ -186,19 +201,67 @@ class CategoryImport
         return $this->mappingTable;
     }
 
+    private function recalculateChildrenCount(): void
+    {
+        $select = $this->readSql->select('catalog_category_entity')
+            ->columns(['entity_id', 'path', 'children_count']);
+
+        $existingCounts = [];
+        $newCounts = [];
+
+        foreach ($this->readSql->prepareStatementForSqlObject($select)->execute() as $row) {
+            $entityId = (int)$row['entity_id'];
+            $existingCounts[$entityId] = (int)$row['children_count'];
+            $newCounts[$entityId] ??= 0;
+
+            $pathIds = explode('/', (string)$row['path']);
+            array_pop($pathIds);
+
+            foreach ($pathIds as $ancestorId) {
+                if ($ancestorId === '') {
+                    continue;
+                }
+                $ancestorEntityId = (int)$ancestorId;
+                $newCounts[$ancestorEntityId] = ($newCounts[$ancestorEntityId] ?? 0) + 1;
+            }
+        }
+
+        $update = InsertOnDuplicate::create(
+            'catalog_category_entity',
+            ['entity_id', 'path', 'position', 'children_count']
+        )->onDuplicate(['children_count']);
+
+        foreach ($existingCounts as $entityId => $existingCount) {
+            $newCount = $newCounts[$entityId] ?? 0;
+            if ($existingCount === $newCount) {
+                continue;
+            }
+
+            $update = $update
+                // Hack in strict mode to make sure path matches
+                ->withRow($entityId, '', 0, $newCount)
+                ->flushIfLimitReached($this->sql);
+        }
+
+        $update->executeIfNotEmpty($this->sql);
+    }
+
     private function allocateEntityIds(int $number): array
     {
         $insert = $this->sql->insert('catalog_category_entity')->values(
             ['parent_id' => '2', 'path' => '', 'position' => 0, 'children_count' => 0]
         );
-        $this->sql->getAdapter()->getDriver()->getConnection()->beginTransaction();
+        $connection = $this->sql->getAdapter()->getDriver()->getConnection();
+        $connection->beginTransaction();
 
         $ids = [];
-        while (count($ids) < $number) {
-            $ids[] = $this->sql->prepareStatementForSqlObject($insert)->execute()->getGeneratedValue();
+        try {
+            while (count($ids) < $number) {
+                $ids[] = $this->sql->prepareStatementForSqlObject($insert)->execute()->getGeneratedValue();
+            }
+        } finally {
+            $connection->rollback();
         }
-
-        $this->sql->getAdapter()->getDriver()->getConnection()->rollback();
 
         return $ids;
     }
@@ -366,6 +429,41 @@ class CategoryImport
         if ($currentRow) {
             yield $currentRow;
         }
+    }
+
+    /**
+     * @return array<string, array<int, int>>
+     */
+    private function fetchCmsBlockLookup(): array
+    {
+        $select = $this->sql->select(['block' => 'cms_block'])
+            ->columns(['block_id', 'identifier'])
+            ->join(
+                ['block_store' => 'cms_block_store'],
+                'block_store.block_id = block.block_id',
+                ['store_id']
+            )
+            ->order(['block.block_id ASC', 'block_store.store_id ASC']);
+
+        $lookup = [];
+        foreach ($this->sql->prepareStatementForSqlObject($select)->execute() as $row) {
+            $lookup[(string)$row['identifier']][(int)$row['store_id']] ??= (int)$row['block_id'];
+        }
+
+        return $lookup;
+    }
+
+    /**
+     * @param array<string, array<int, int>> $cmsBlockLookup
+     */
+    private function resolveCmsBlockId(string $identifier, int $storeId, array $cmsBlockLookup): ?int
+    {
+        $storeBlocks = $cmsBlockLookup[$identifier] ?? null;
+        if ($storeBlocks === null) {
+            return null;
+        }
+
+        return $storeBlocks[$storeId] ?? $storeBlocks[0] ?? current($storeBlocks);
     }
 
     private function generateUrlKey($name)

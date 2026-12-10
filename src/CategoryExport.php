@@ -41,7 +41,7 @@ class CategoryExport
         $writer = $this->csvFactory->createWriter($fileName, ['id', 'attribute', 'store', 'value']);
 
         foreach ($this->categoryInfo->fetchCategoryData(
-            ['name', 'description', 'meta_title', 'meta_keywords', 'meta_description', 'url_key', 'include_in_menu', 'display_mode', 'is_anchor']
+            ['name', 'description', 'meta_title', 'meta_keywords', 'meta_description', 'url_key', 'include_in_menu', 'display_mode', 'is_anchor', 'landing_page']
         ) as $row) {
             $writer->write($row);
         }

@@ -8,6 +8,9 @@ declare(strict_types=1);
 
 namespace EcomDev\MagentoMigration;
 
+use Laminas\Db\Adapter\Adapter;
+use Laminas\Db\Sql\Sql;
+use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 class CategoryImportTest extends TestCase
@@ -18,21 +21,33 @@ class CategoryImportTest extends TestCase
 
     /** @var TestDb */
     private $testDb;
+
+    /** @var Adapter */
+    private $connection;
+
+    private Sql $sql;
+
     /**
      * @var CategoryInfo
      */
     private $categoryInfo;
 
-    protected function setUp()
+    protected function setUp(): void
     {
         $this->testDb = new TestDb();
 
-        $connection = $this->testDb->createMagentoTwoConnection();
+        $this->connection = $this->testDb->createMagentoTwoConnection();
+        $this->sql = new Sql($this->connection);
+        $this->testDb->createSnapshot(
+            $this->testDb->listTablesLike('/^(store|catalog_category_|url_)/', $this->connection),
+            $this->connection
+        );
+        $this->testDb->ensureMultiStoreFixture($this->connection);
         $readConnection = $this->testDb->createMagentoTwoConnection();
 
-        $this->import = CategoryImport::createFromAdapter($connection, $readConnection);
+        $this->import = CategoryImport::createFromAdapter($this->connection, $readConnection);
         $this->import->createCategoryMapTableIfNotExists();
-        $this->categoryInfo = CategoryInfoFactory::createFromAdapter($connection)
+        $this->categoryInfo = CategoryInfoFactory::createFromAdapter($this->connection)
             ->withStoreFilter(
                 ['us_en', 'uk_en', 'eu_en']
             )
@@ -40,17 +55,15 @@ class CategoryImportTest extends TestCase
                 ['us_en' => 'us_en', 'uk_en' => 'uk_en', 'eu_en' => 'eu_en']
             )
             ->create();
-
-        $this->testDb->createSnapshot($this->testDb->listTablesLike('/^(catalog_category_|url_)/'));
     }
 
 
-    protected function tearDown()
+    protected function tearDown(): void
     {
         $this->testDb->restoreSnapshot();
     }
 
-    /** @test */
+    #[Test]
     public function importsBaseCategoriesIntoMainRoot()
     {
         $this->import->importCategories([
@@ -81,7 +94,7 @@ class CategoryImportTest extends TestCase
         );
     }
 
-    /** @test */
+    #[Test]
     public function importsCategoryTrees()
     {
         $this->import->importCategories([
@@ -142,7 +155,7 @@ class CategoryImportTest extends TestCase
         );
     }
 
-    /** @test */
+    #[Test]
     public function updatesExistingCategories()
     {
         $this->import->importCategories([
@@ -186,7 +199,7 @@ class CategoryImportTest extends TestCase
         );
     }
 
-    /** @test */
+    #[Test]
     public function importsCategoryAttributesForDefaultStore()
     {
         $this->import->importCategories([
@@ -219,15 +232,15 @@ class CategoryImportTest extends TestCase
                 $this->categoryInfo->fetchCategoryData(['name', 'description', 'include_in_menu'])
             ),
             $this->logicalAnd(
-                $this->contains(['attribute' => 'name', 'value' => 'Updated Category 1', 'id' => 'category_3', 'store' => '']),
-                $this->contains(['attribute' => 'description', 'value' => 'Category 1 Description', 'id' => 'category_3', 'store' => '']),
-                $this->contains(['attribute' => 'include_in_menu', 'value' => '1', 'id' => 'category_3', 'store' => '']),
-                $this->contains(['attribute' => 'include_in_menu', 'value' => '0', 'id' => 'category_4', 'store' => ''])
+                $this->containsEqual(['attribute' => 'name', 'value' => 'Updated Category 1', 'id' => 'category_3', 'store' => '']),
+                $this->containsEqual(['attribute' => 'description', 'value' => 'Category 1 Description', 'id' => 'category_3', 'store' => '']),
+                $this->containsEqual(['attribute' => 'include_in_menu', 'value' => '1', 'id' => 'category_3', 'store' => '']),
+                $this->containsEqual(['attribute' => 'include_in_menu', 'value' => '0', 'id' => 'category_4', 'store' => ''])
             )
         );
     }
 
-    /** @test */
+    #[Test]
     public function importsCategoryAttributesForCountrySpecificStores()
     {
         $this->import->importCategories([
@@ -250,16 +263,16 @@ class CategoryImportTest extends TestCase
                 $this->categoryInfo->fetchCategoryData(['name', 'include_in_menu'])
             ),
             $this->logicalAnd(
-                $this->contains(['attribute' => 'name', 'value' => 'Category 1', 'id' => 'category_3', 'store' => '']),
-                $this->contains(['attribute' => 'name', 'value' => 'Category 1 EU', 'id' => 'category_3', 'store' => 'eu_en']),
-                $this->contains(['attribute' => 'name', 'value' => 'Category 1 UK', 'id' => 'category_3', 'store' => 'uk_en']),
-                $this->contains(['attribute' => 'include_in_menu', 'value' => '1', 'id' => 'category_3', 'store' => '']),
-                $this->contains(['attribute' => 'include_in_menu', 'value' => '0', 'id' => 'category_3', 'store' => 'us_en'])
+                $this->containsEqual(['attribute' => 'name', 'value' => 'Category 1', 'id' => 'category_3', 'store' => '']),
+                $this->containsEqual(['attribute' => 'name', 'value' => 'Category 1 EU', 'id' => 'category_3', 'store' => 'eu_en']),
+                $this->containsEqual(['attribute' => 'name', 'value' => 'Category 1 UK', 'id' => 'category_3', 'store' => 'uk_en']),
+                $this->containsEqual(['attribute' => 'include_in_menu', 'value' => '1', 'id' => 'category_3', 'store' => '']),
+                $this->containsEqual(['attribute' => 'include_in_menu', 'value' => '0', 'id' => 'category_3', 'store' => 'us_en'])
             )
         );
     }
 
-    /** @test */
+    #[Test]
     public function ignoresNonExistingStores()
     {
         $this->import->importCategories([
@@ -280,12 +293,12 @@ class CategoryImportTest extends TestCase
                 $this->categoryInfo->fetchCategoryData(['include_in_menu'])
             ),
             $this->logicalAnd(
-                $this->contains(['attribute' => 'include_in_menu', 'value' => '0', 'id' => 'category_3', 'store' => ''])
+                $this->containsEqual(['attribute' => 'include_in_menu', 'value' => '0', 'id' => 'category_3', 'store' => ''])
             )
         );
     }
 
-    /** @test */
+    #[Test]
     public function ignoresNonExistingAttributes()
     {
         $this->import->importCategories([
@@ -306,12 +319,12 @@ class CategoryImportTest extends TestCase
                 $this->categoryInfo->fetchCategoryData(['include_in_menu'])
             ),
             $this->logicalAnd(
-                $this->contains(['attribute' => 'include_in_menu', 'value' => '0', 'id' => 'category_3', 'store' => ''])
+                $this->containsEqual(['attribute' => 'include_in_menu', 'value' => '0', 'id' => 'category_3', 'store' => ''])
             )
         );
     }
 
-    /** @test */
+    #[Test]
     public function ignoresNonExistingCategories()
     {
         $this->import->importCategories([
@@ -332,13 +345,13 @@ class CategoryImportTest extends TestCase
                 $this->categoryInfo->fetchCategoryData(['include_in_menu'])
             ),
             $this->logicalAnd(
-                $this->contains(['attribute' => 'include_in_menu', 'value' => '0', 'id' => 'category_3', 'store' => ''])
+                $this->containsEqual(['attribute' => 'include_in_menu', 'value' => '0', 'id' => 'category_3', 'store' => ''])
             )
         );
     }
 
 
-    /** @test */
+    #[Test]
     public function marksAllNewlyImportedCategoriesAsActive()
     {
         $this->import->importCategories([
@@ -362,13 +375,73 @@ class CategoryImportTest extends TestCase
         $this->assertThat(
             iterator_to_array($this->categoryInfo->fetchCategoryData(['name', 'is_active'])),
             $this->logicalAnd(
-                $this->contains(['attribute' => 'name', 'value' => 'Category 1', 'id' => 'category_3', 'store' => '']),
-                $this->contains(['attribute' => 'is_active', 'value' => '1', 'id' => 'category_3', 'store' => '']),
-                $this->contains(['attribute' => 'name', 'value' => 'Category 2', 'id' => 'category_4', 'store' => '']),
-                $this->contains(['attribute' => 'is_active', 'value' => '1', 'id' => 'category_4', 'store' => '']),
-                $this->contains(['attribute' => 'name', 'value' => 'Category 3', 'id' => 'category_5', 'store' => '']),
-                $this->contains(['attribute' => 'is_active', 'value' => '1', 'id' => 'category_5', 'store' => ''])
+                $this->containsEqual(['attribute' => 'name', 'value' => 'Category 1', 'id' => 'category_3', 'store' => '']),
+                $this->containsEqual(['attribute' => 'is_active', 'value' => '1', 'id' => 'category_3', 'store' => '']),
+                $this->containsEqual(['attribute' => 'name', 'value' => 'Category 2', 'id' => 'category_4', 'store' => '']),
+                $this->containsEqual(['attribute' => 'is_active', 'value' => '1', 'id' => 'category_4', 'store' => '']),
+                $this->containsEqual(['attribute' => 'name', 'value' => 'Category 3', 'id' => 'category_5', 'store' => '']),
+                $this->containsEqual(['attribute' => 'is_active', 'value' => '1', 'id' => 'category_5', 'store' => ''])
             )
         );
+    }
+
+    #[Test]
+    public function recalculatesChildrenCountForCategoryHierarchy(): void
+    {
+        $this->import->importCategories([
+            ['id' => 'computers', 'name' => 'Computers', 'parent_path' => ''],
+            ['id' => 'laptops', 'name' => 'Laptops', 'parent_path' => 'computers'],
+            ['id' => 'gaming', 'name' => 'Gaming Laptops', 'parent_path' => 'computers/laptops'],
+            ['id' => 'ultrabook', 'name' => 'Ultrabooks', 'parent_path' => 'computers/laptops'],
+        ]);
+
+        $this->assertSame(
+            [
+                1 => 5,
+                2 => 4,
+                3 => 3,
+                4 => 2,
+                5 => 0,
+                6 => 0,
+            ],
+            $this->fetchCategoryChildrenCounts()
+        );
+
+        // Reparent gaming directly under computers so laptops drops from 2 to 1
+        $this->import->importCategories([
+            ['id' => 'computers', 'name' => 'Computers', 'parent_path' => ''],
+            ['id' => 'laptops', 'name' => 'Laptops', 'parent_path' => 'computers'],
+            ['id' => 'gaming', 'name' => 'Gaming Laptops', 'parent_path' => 'computers'],
+            ['id' => 'ultrabook', 'name' => 'Ultrabooks', 'parent_path' => 'computers/laptops'],
+        ]);
+
+        $this->assertSame(
+            [
+                1 => 5,
+                2 => 4,
+                3 => 3,
+                4 => 1,
+                5 => 0,
+                6 => 0,
+            ],
+            $this->fetchCategoryChildrenCounts()
+        );
+    }
+
+    /**
+     * @return array<int, int>
+     */
+    private function fetchCategoryChildrenCounts(): array
+    {
+        $select = $this->sql->select('catalog_category_entity')
+            ->columns(['entity_id', 'children_count'])
+            ->order('entity_id ASC');
+
+        $counts = [];
+        foreach ($this->sql->prepareStatementForSqlObject($select)->execute() as $row) {
+            $counts[(int)$row['entity_id']] = (int)$row['children_count'];
+        }
+
+        return $counts;
     }
 }
