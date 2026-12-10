@@ -8,63 +8,65 @@ declare(strict_types=1);
 
 namespace EcomDev\MagentoMigration;
 
+use EcomDev\MagentoMigration\Product\ProductBundleImport;
+use EcomDev\MagentoMigration\Product\ProductCustomOptionImport;
+use EcomDev\MagentoMigration\Product\ProductDownloadableImport;
+use EcomDev\MagentoMigration\Product\ProductLinkImport;
+use EcomDev\MagentoMigration\Sql\DropTemporaryTableIfExists;
 use EcomDev\MagentoMigration\Sql\InsertOnDuplicate;
 use EcomDev\MagentoMigration\Sql\TableResolverFactory;
+use EcomDev\MagentoMigration\Sql\Transaction;
 use Laminas\Db\Adapter\Adapter;
 use Laminas\Db\Sql\Ddl\Column\Integer;
 use Laminas\Db\Sql\Ddl\Constraint\PrimaryKey;
 use Laminas\Db\Sql\Ddl\CreateTable;
+use Laminas\Db\Sql\Predicate\Predicate;
+use Laminas\Db\Sql\Select;
 use Laminas\Db\Sql\Sql;
 use Laminas\Db\Sql\Where;
 
 class ProductImport
 {
-    /**
-     * @var MagentoEavInfo
-     */
-    private $info;
+    private const int BATCH_SIZE = 2000;
+    private const int DEFAULT_STOCK_ID = 1;
+    private const string DEFAULT_MSI_SOURCE_CODE = 'default';
+    private const array COMPOSITE_PRODUCT_TYPES = ['configurable', 'bundle', 'grouped'];
 
-    /**
-     * @var Sql
-     */
-    private $sql;
+    private readonly CatalogLookup $lookup;
+    private readonly ProductLinkImport $linkImport;
+    private readonly ProductBundleImport $bundleImport;
+    private readonly ProductCustomOptionImport $customOptionImport;
+    private readonly ProductDownloadableImport $downloadableImport;
 
-    /**
-     * @var TableResolverFactory
-     */
-    private $resolverFactory;
-
-    /**
-     * @var ProductInfo
-     */
-    private $productInfo;
-
-    /**
-     * @param MagentoEavInfo $info
-     * @param Sql $sql
-     * @param TableResolverFactory $resolverFactory
-     * @param ProductInfo $productInfo
-     */
     public function __construct(
-        MagentoEavInfo $info,
-        Sql $sql,
-        TableResolverFactory $resolverFactory,
-        ProductInfo $productInfo
+        private readonly MagentoEavInfo $info,
+        private readonly Sql $sql,
+        private readonly TableResolverFactory $resolverFactory,
+        ?CatalogLookup $lookup = null,
+        ?ProductLinkImport $linkImport = null,
+        ?ProductBundleImport $bundleImport = null,
+        ?ProductCustomOptionImport $customOptionImport = null,
+        ?ProductDownloadableImport $downloadableImport = null
     ) {
-        $this->info = $info;
-        $this->sql = $sql;
-        $this->resolverFactory = $resolverFactory;
-        $this->productInfo = $productInfo;
+        $this->lookup = $lookup ?? new CatalogLookup($info, $sql);
+        $this->linkImport = $linkImport ?? new ProductLinkImport($sql, $resolverFactory);
+        $this->bundleImport = $bundleImport ?? new ProductBundleImport($info, $sql, $resolverFactory, $this->lookup);
+        $this->customOptionImport = $customOptionImport ?? new ProductCustomOptionImport($info, $sql, $resolverFactory);
+        $this->downloadableImport = $downloadableImport ?? new ProductDownloadableImport($info, $sql, $resolverFactory, $this->lookup);
     }
 
-
-    public static function createFromAdapter(Adapter $adapter)
+    public static function createFromAdapter(Adapter $adapter): self
     {
+        $info = MagentoEavInfo::createFromAdapter($adapter);
+        $sql = new Sql($adapter);
+        $resolverFactory = new TableResolverFactory($sql);
+        $lookup = new CatalogLookup($info, $sql);
+
         return new self(
-            MagentoEavInfo::createFromAdapter($adapter),
-            new Sql($adapter),
-            TableResolverFactory::createFromAdapter($adapter),
-            ProductInfoFactory::createFromAdapter($adapter)->create()
+            $info,
+            $sql,
+            $resolverFactory,
+            $lookup
         );
     }
 
@@ -92,37 +94,33 @@ class ProductImport
                 continue;
             }
 
+            $type = (string)$row['type'];
+            $hasOptions = in_array($type, ['configurable', 'bundle'], true) ? 1 : 0;
+            $requiredOptions = $type === 'configurable' ? 1 : 0;
+
             $insert = $insert->withRow(
                 $productResolver->unresolved($row['sku']),
                 $row['sku'],
-                $row['type'],
-                $attributeSetIds[$row['set']],
-                in_array($row['type'], ['configurable', 'bundle']),
-                in_array($row['type'], ['configurable', 'bundle'])
+                $type,
+                (int)$attributeSetIds[$row['set']],
+                $hasOptions,
+                $requiredOptions
             )->flushIfLimitReached($this->sql);
         }
 
         $insert->executeIfNotEmpty($this->sql);
     }
 
-    private function transactional(callable $codeBlock)
+    public function importProductData(iterable $productData): void
     {
-        $connection = $this->sql->getAdapter()->getDriver()->getConnection();
-        $connection->beginTransaction();
-        try {
-            $codeBlock();
-            $connection->commit();
-        } catch (\Throwable $e) {
-            $connection->rollback();
-            throw $e;
-        }
-    }
-
-    public function importProductData(iterable $productData)
-    {
-        $this->transactional(function () use ($productData) {
+        Transaction::run($this->sql, function () use ($productData): void {
             $varcharType = ['type' => 'varchar'];
-            $attributes = [];
+            $intType = ['type' => 'int'];
+            $attributes = [
+                'links_purchased_separately' => $intType,
+                'links_title' => $varcharType,
+                'samples_title' => $varcharType,
+            ];
             foreach (['image', 'small_image', 'thumbnail'] as $attribute) {
                 $attributes[$attribute] = $varcharType;
                 $attributes[$attribute . '_label'] = $varcharType;
@@ -135,6 +133,7 @@ class ProductImport
 
             $options = $this->info->fetchAttributeOptions('catalog_product', array_keys($attributes));
             $storeMap = $this->info->fetchStoreMap();
+            $productTaxClassMap = $this->lookup->fetchTaxClassMap('PRODUCT');
 
             foreach ($options as $attribute => $attributeOptions) {
                 $options[$attribute] = array_flip($attributeOptions);
@@ -155,21 +154,32 @@ class ProductImport
                 )->withResolver($productResolver)->onDuplicate(['value']);
             }
 
-
             foreach ($productData as $row) {
                 $type = $attributes[$row['attribute']]['type'] ?? '';
 
-                if (!isset($typeInserts[$type])) {
+                if (!isset($typeInserts[$type], $attributeIds[$row['attribute']])) {
+                    continue;
+                }
+
+                $storeId = ScopeCodeResolver::resolveStoreId((string)($row['store'] ?? ''), $storeMap);
+                if ($storeId === null) {
                     continue;
                 }
 
                 $attributeOptions = $options[$row['attribute']] ?? [];
                 $value = $attributeOptions ? $this->resolveOption($row['value'], $attributeOptions) : $row['value'];
+                if ($row['attribute'] === 'tax_class_id' && $value !== '' && !is_numeric((string)$value)) {
+                    $resolvedTaxClassId = $productTaxClassMap[strtolower((string)$value)] ?? null;
+                    if ($resolvedTaxClassId === null) {
+                        continue;
+                    }
+                    $value = (string)$resolvedTaxClassId;
+                }
                 $typeInserts[$type] = $typeInserts[$type]
                     ->withRow(
                         $productResolver->unresolved($row['sku']),
                         $attributeIds[$row['attribute']],
-                        $storeMap[$row['store']] ?? 0,
+                        $storeId,
                         $this->resolveEmptyValue($value, $type)
                     )
                     ->flushIfLimitReached($this->sql);
@@ -179,59 +189,95 @@ class ProductImport
                 $insert->executeIfNotEmpty($this->sql);
             }
 
-            $select = $this->sql->select(['price' => 'catalog_product_entity_decimal'])
+            $priceAttributeIds = array_values(array_filter([
+                $attributeIds['price'] ?? null,
+                $attributeIds['special_price'] ?? null,
+            ]));
+
+            if (!$priceAttributeIds) {
+                return;
+            }
+
+            $cleanupSelect = $this->sql->select(['price' => 'catalog_product_entity_decimal'])
                 ->join(['product' => 'catalog_product_entity'], 'product.entity_id = price.entity_id', [])
-                ->columns(['value_id'])
-                ->where([
+                ->columns(['value_id']);
+
+            if (isset($attributeIds['price_type'])) {
+                $priceTypeAttributeId = $attributeIds['price_type'];
+                $cleanupSelect
+                    ->join(
+                        ['price_type' => 'catalog_product_entity_int'],
+                        (new Predicate())
+                            ->literal('price_type.entity_id = product.entity_id')
+                            ->equalTo('price_type.attribute_id', $priceTypeAttributeId)
+                            ->equalTo('price_type.store_id', 0),
+                        [],
+                        Select::JOIN_LEFT
+                    )
+                    ->where(static function (Where $where) use ($priceAttributeIds): void {
+                        $where->in('price.attribute_id', $priceAttributeIds);
+                        $typeCondition = $where->nest();
+                        $typeCondition->equalTo('product.type_id', 'configurable');
+                        $typeCondition->or;
+                        $bundleCondition = $typeCondition->nest();
+                        $bundleCondition->equalTo('product.type_id', 'bundle');
+                        $priceTypeCondition = $bundleCondition->nest();
+                        $priceTypeCondition->equalTo('price_type.value', 0)
+                            ->or
+                            ->isNull('price_type.value');
+                    });
+            } else {
+                $cleanupSelect->where([
                     'product.type_id' => 'configurable',
-                    'price.attribute_id' => [
-                        $attributeIds['price'],
-                        $attributeIds['special_price']
-                    ]
+                    'price.attribute_id' => $priceAttributeIds,
                 ]);
+            }
 
             $table = new CreateTable('product_price_in_configurable', true);
             $table->addColumn(new Integer('value_id'))
                 ->addConstraint(new PrimaryKey('value_id'));
 
-            $this->sql->getAdapter()->getDriver()->createStatement(
-                $this->sql->buildSqlString($table)
-            )->execute();
+            try {
+                $this->sql->getAdapter()->getDriver()->createStatement(
+                    $this->sql->buildSqlString($table)
+                )->execute();
 
-            $this->sql->prepareStatementForSqlObject(
-                $this->sql->insert('product_price_in_configurable')->values($select)
-            )->execute();
+                $this->sql->prepareStatementForSqlObject(
+                    $this->sql->insert('product_price_in_configurable')->values($cleanupSelect)
+                )->execute();
 
-            $this->sql->prepareStatementForSqlObject(
-                $this->sql->delete('catalog_product_entity_decimal')
-                    ->where(function (Where $where) {
-                        $where->in(
-                            'value_id',
-                            $this->sql->select('product_price_in_configurable')->columns(['value_id'])
-                        );
-                    })
-            )->execute();
-
-            $this->sql->getAdapter()->getDriver()->createStatement('DROP TEMPORARY TABLE product_price_in_configurable')
-                ->execute();
+                $this->sql->prepareStatementForSqlObject(
+                    $this->sql->delete('catalog_product_entity_decimal')
+                        ->where(function (Where $where): void {
+                            $where->in(
+                                'value_id',
+                                $this->sql->select('product_price_in_configurable')->columns(['value_id'])
+                            );
+                        })
+                )->execute();
+            } finally {
+                $this->sql->getAdapter()->getDriver()->createStatement(
+                    $this->sql->buildSqlString(new DropTemporaryTableIfExists('product_price_in_configurable'))
+                )->execute();
+            }
         });
     }
 
-    private function resolveOption($value, array $attributeOptions)
+    private function resolveOption(mixed $value, array $attributeOptions): mixed
     {
-        if (!isset($attributeOptions[$value]) && strpos($value, ',') !== false) {
-            return implode(',', array_filter(array_map(function ($value) use ($attributeOptions) {
-                return $this->resolveOption($value, $attributeOptions);
-            }, explode(',', $value))));
+        if (!isset($attributeOptions[$value]) && str_contains((string)$value, ',')) {
+            return implode(',', array_filter(array_map(function ($part) use ($attributeOptions) {
+                return $this->resolveOption($part, $attributeOptions);
+            }, explode(',', (string)$value))));
         }
 
         return $attributeOptions[$value] ?? '';
     }
 
-    public function importProductWebsite(iterable $productWebsite)
+    public function importProductWebsite(iterable $productWebsite): void
     {
-        $this->transactional(function () use ($productWebsite) {
-            $websiteMap = $this->info->fetchWebsiteMap($this->info->fetchStoreMap());
+        Transaction::run($this->sql, function () use ($productWebsite): void {
+            $websiteMap = $this->lookup->fetchCombinedWebsiteMap();
 
             $productResolver = $this->resolverFactory->createSingleValueResolver(
                 'catalog_product_entity',
@@ -244,7 +290,12 @@ class ProductImport
                 ->onDuplicate(['website_id']);
 
             foreach ($productWebsite as $row) {
-                $insert = $insert->withRow($productResolver->unresolved($row['sku']), $websiteMap[$row['store']])
+                $code = (string)($row['store'] ?? $row['website'] ?? '');
+                if (!isset($websiteMap[$code])) {
+                    continue;
+                }
+
+                $insert = $insert->withRow($productResolver->unresolved($row['sku']), $websiteMap[$code])
                     ->flushIfLimitReached($this->sql);
             }
 
@@ -252,9 +303,9 @@ class ProductImport
         });
     }
 
-    public function importProductCategory(iterable $productCategory)
+    public function importProductCategory(iterable $productCategory): void
     {
-        $this->transactional(function () use ($productCategory) {
+        Transaction::run($this->sql, function () use ($productCategory): void {
             $productResolver = $this->resolverFactory->createSingleValueResolver(
                 'catalog_product_entity',
                 'sku',
@@ -289,42 +340,131 @@ class ProductImport
         });
     }
 
-    public function importStock(iterable $productStock)
+    public function importStock(iterable $productStock, bool $syncMsiDefaultSource = true): void
     {
-        $this->transactional(
-            function () use ($productStock) {
-                $productResolver = $this->resolverFactory->createSingleValueResolver(
-                    'catalog_product_entity',
-                    'sku',
-                    'entity_id'
-                );
+        $syncMsi = $syncMsiDefaultSource
+            && $this->info->hasTable('inventory_source_item')
+            && $this->hasDefaultMsiSource();
 
-                $insert = InsertOnDuplicate::create(
-                    'cataloginventory_stock_item',
-                    ['product_id', 'stock_id', 'qty', 'is_in_stock']
-                )
-                    ->withResolver($productResolver)
-                    ->onDuplicate(['qty', 'is_in_stock'])
-                ;
+        $batch = [];
+        foreach ($productStock as $row) {
+            $sku = (string)($row['sku'] ?? '');
+            if ($sku === '') {
+                continue;
+            }
 
-                foreach ($productStock as $row) {
-                    $insert = $insert
+            $batch[] = [
+                'sku' => $sku,
+                'stock' => (int)$row['stock'],
+                'qty' => (float)$row['qty'],
+                'in_stock' => (int)$row['in_stock'],
+            ];
+
+            if (count($batch) >= self::BATCH_SIZE) {
+                $this->flushStockBatch($batch, $syncMsi);
+                $batch = [];
+            }
+        }
+
+        if ($batch) {
+            $this->flushStockBatch($batch, $syncMsi);
+        }
+    }
+
+    /**
+     * @param array<int, array{sku: string, stock: int, qty: float, in_stock: int}> $batch
+     */
+    private function flushStockBatch(array $batch, bool $syncMsi): void
+    {
+        $skus = [];
+        foreach ($batch as $row) {
+            $skus[$row['sku']] = true;
+        }
+
+        $productsBySku = $this->fetchProductsBySkus(array_keys($skus));
+        if (!$productsBySku) {
+            return;
+        }
+
+        Transaction::run($this->sql, function () use ($batch, $productsBySku, $syncMsi): void {
+            $stockInsert = InsertOnDuplicate::create(
+                'cataloginventory_stock_item',
+                ['product_id', 'stock_id', 'qty', 'is_in_stock']
+            )->onDuplicate(['qty', 'is_in_stock']);
+
+            $msiInsert = $syncMsi
+                ? InsertOnDuplicate::create(
+                    'inventory_source_item',
+                    ['source_code', 'sku', 'quantity', 'status']
+                )->onDuplicate(['quantity', 'status'])
+                : null;
+
+            foreach ($batch as $row) {
+                $product = $productsBySku[$row['sku']] ?? null;
+                if ($product === null) {
+                    continue;
+                }
+
+                $stockInsert = $stockInsert
+                    ->withRow(
+                        $product['entity_id'],
+                        $row['stock'],
+                        $row['qty'],
+                        $row['in_stock']
+                    )
+                    ->flushIfLimitReached($this->sql);
+
+                if (
+                    $msiInsert !== null
+                    && $row['stock'] === self::DEFAULT_STOCK_ID
+                    && !in_array($product['type_id'], self::COMPOSITE_PRODUCT_TYPES, true)
+                ) {
+                    $msiInsert = $msiInsert
                         ->withRow(
-                            $productResolver->unresolved($row['sku']),
-                            $row['stock'],
+                            self::DEFAULT_MSI_SOURCE_CODE,
+                            $row['sku'],
                             $row['qty'],
                             $row['in_stock']
                         )
-                        ->flushIfLimitReached($this->sql)
-                    ;
+                        ->flushIfLimitReached($this->sql);
                 }
-
-                $insert->executeIfNotEmpty($this->sql);
             }
-        );
+
+            $stockInsert->executeIfNotEmpty($this->sql);
+            if ($msiInsert !== null) {
+                $msiInsert->executeIfNotEmpty($this->sql);
+            }
+        });
     }
 
-    public function importGallery(iterable $productImages)
+    /**
+     * @param string[] $skus
+     * @return array<string, array{entity_id: int, type_id: string}>
+     */
+    private function fetchProductsBySkus(array $skus): array
+    {
+        if (!$skus) {
+            return [];
+        }
+
+        $productsBySku = [];
+        foreach (array_chunk($skus, self::BATCH_SIZE) as $skuChunk) {
+            $select = $this->sql->select('catalog_product_entity')
+                ->columns(['entity_id', 'sku', 'type_id'])
+                ->where(['sku' => $skuChunk]);
+
+            foreach ($this->sql->prepareStatementForSqlObject($select)->execute() as $row) {
+                $productsBySku[(string)$row['sku']] = [
+                    'entity_id' => (int)$row['entity_id'],
+                    'type_id' => (string)$row['type_id'],
+                ];
+            }
+        }
+
+        return $productsBySku;
+    }
+
+    public function importGallery(iterable $productImages): void
     {
         $galleryAttributeId = current(
             $this->info->fetchAttributeIds('catalog_product', ['media_gallery'])
@@ -340,18 +480,14 @@ class ProductImport
             'catalog_product_entity_media_gallery',
             'value',
             'value_id'
-        );
-
-        $imageResolver = $imageResolver
-            ->withAutoIncrement(['attribute_id' => $galleryAttributeId, 'media_type' => 'image']);
+        )->withAutoIncrement(['attribute_id' => $galleryAttributeId, 'media_type' => 'image']);
 
         $insertGallery = InsertOnDuplicate::create(
             'catalog_product_entity_media_gallery',
             ['value_id', 'attribute_id', 'value']
         )
             ->withResolver($imageResolver)
-            ->onDuplicate(['value'])
-        ;
+            ->onDuplicate(['value']);
 
         $insertGalleryEntity = InsertOnDuplicate::create(
             'catalog_product_entity_media_gallery_value_to_entity',
@@ -359,8 +495,7 @@ class ProductImport
         )
             ->withResolver($imageResolver)
             ->withResolver($productResolver)
-            ->onDuplicate(['entity_id'])
-        ;
+            ->onDuplicate(['entity_id']);
 
         foreach ($productImages as $row) {
             $insertGallery = $insertGallery
@@ -368,17 +503,13 @@ class ProductImport
                     $imageResolver->unresolved($row['image']),
                     $galleryAttributeId,
                     $row['image']
-                )
-            ;
-
-
+                );
 
             $insertGalleryEntity = $insertGalleryEntity
                 ->withRow(
                     $imageResolver->unresolved($row['image']),
                     $productResolver->unresolved($row['sku'])
-                )
-            ;
+                );
 
             $insertGallery = $insertGallery->flushIfLimitReached($this->sql);
             $insertGalleryEntity = $insertGalleryEntity->flushIfLimitReached($this->sql);
@@ -388,9 +519,9 @@ class ProductImport
         $insertGalleryEntity->executeIfNotEmpty($this->sql);
     }
 
-    public function importGalleryValues(iterable $images)
+    public function importGalleryValues(iterable $images): void
     {
-        $this->transactional(function () use ($images) {
+        Transaction::run($this->sql, function () use ($images): void {
             $imageResolver = $this->resolverFactory->createSingleValueResolver(
                 'catalog_product_entity_media_gallery',
                 'value',
@@ -409,17 +540,21 @@ class ProductImport
             )
                 ->withResolver($imageResolver)
                 ->withResolver($productResolver)
-                ->onDuplicate(['entity_id'])
-            ;
+                ->onDuplicate(['entity_id', 'label', 'position']);
 
             $storeMap = $this->info->fetchStoreMap();
 
             foreach ($images as $row) {
+                $storeId = ScopeCodeResolver::resolveStoreId((string)($row['store'] ?? ''), $storeMap);
+                if ($storeId === null) {
+                    continue;
+                }
+
                 $insertGalleryValue = $insertGalleryValue
                     ->withRow(
                         $imageResolver->unresolved($row['image']),
                         $productResolver->unresolved($row['sku']),
-                        $storeMap[$row['store']] ?? 0,
+                        $storeId,
                         $row['label'],
                         $row['position']
                     )->flushIfLimitReached($this->sql);
@@ -429,9 +564,9 @@ class ProductImport
         });
     }
 
-    public function importProductUrls(iterable $urls)
+    public function importProductUrls(iterable $urls): void
     {
-        $this->transactional(function () use ($urls) {
+        Transaction::run($this->sql, function () use ($urls): void {
             $productResolver = $this->resolverFactory->createSingleValueResolver(
                 'catalog_product_entity',
                 'sku',
@@ -450,8 +585,7 @@ class ProductImport
             )
                 ->withFormatted('target_path', 'catalog/product/view/id/%s')
                 ->withResolver($productResolver)
-                ->onDuplicate(['target_path', 'entity_type', 'entity_id', 'is_autogenerated'])
-                ;
+                ->onDuplicate(['target_path', 'entity_type', 'entity_id', 'is_autogenerated']);
 
             $attributeInsert = InsertOnDuplicate::create(
                 'catalog_product_entity_varchar',
@@ -463,10 +597,14 @@ class ProductImport
                     continue;
                 }
 
+                $rawUrl = (string)$url['url'];
+                $urlKey = str_ends_with($rawUrl, '.html') ? substr($rawUrl, 0, -5) : $rawUrl;
+                $requestPath = $urlKey . '.html';
+
                 $urlInsert = $urlInsert->withRow(
                     'product',
                     $productResolver->unresolved($url['sku']),
-                    $url['url'] . '.html',
+                    $requestPath,
                     $productResolver->unresolved($url['sku']),
                     $storeMap[$url['store']],
                     1
@@ -477,7 +615,7 @@ class ProductImport
                         $productResolver->unresolved($url['sku']),
                         $urlKeyAttributeId,
                         0,
-                        $url['url']
+                        $urlKey
                     )->flushIfLimitReached($this->sql);
                 }
             }
@@ -487,13 +625,11 @@ class ProductImport
         });
     }
 
-    public function importProductConfigurableAttributes(iterable $productAttributes)
+    public function importProductConfigurableAttributes(iterable $productAttributes): void
     {
         $optionAttributes = array_filter(
             iterator_to_array($this->info->fetchProductAttributeConfiguration(array_keys($this->info->fetchProductAttributes()))),
-            function ($attribute) {
-                return $attribute['option'];
-            }
+            static fn (array $attribute): bool => (bool)$attribute['option']
         );
 
         $optionAttributes = $this->info->fetchAttributeIds('catalog_product', array_keys($optionAttributes));
@@ -554,9 +690,9 @@ class ProductImport
         $attributeValueInsert->executeIfNotEmpty($this->sql);
     }
 
-    public function importProductConfigurableRelation(iterable $configurableRelations)
+    public function importProductConfigurableRelation(iterable $configurableRelations): void
     {
-        $this->transactional(function () use ($configurableRelations) {
+        Transaction::run($this->sql, function () use ($configurableRelations): void {
             $productResolver = $this->resolverFactory->createSingleValueResolver(
                 'catalog_product_entity',
                 'sku',
@@ -594,50 +730,12 @@ class ProductImport
         });
     }
 
-    /**
-     * @param iterable $groupedRelations
-     * @throws \Throwable
-     */
-    public function importGroupedProductRelation(iterable $groupedRelations)
+    public function importTierPrices(iterable $prices): void
     {
-        $linkTypeId = $this->productInfo->getSuperLinkTypeId();
+        $websiteMap = $this->lookup->fetchCombinedWebsiteMap();
+        $customerGroupMap = $this->lookup->fetchCustomerGroupMap(includeNotLoggedIn: true);
 
-        $this->transactional(function () use ($groupedRelations, $linkTypeId) {
-            $productResolver = $this->resolverFactory->createSingleValueResolver(
-                'catalog_product_entity',
-                'sku',
-                'entity_id'
-            );
-
-            $linkInsert = InsertOnDuplicate::create(
-                'catalog_product_link',
-                ['product_id', 'linked_product_id', 'link_type_id']
-            )
-                ->withResolver($productResolver)
-                ->onDuplicate(['product_id']);
-
-            foreach ($groupedRelations as $row) {
-                $linkInsert = $linkInsert->withRow(
-                    $productResolver->unresolved($row['product_sku']),
-                    $productResolver->unresolved($row['linked_product_sku']),
-                    $linkTypeId
-                )->flushIfLimitReached($this->sql);
-            }
-
-            $linkInsert->executeIfNotEmpty($this->sql);
-        });
-    }
-
-    private function resolveEmptyValue(mixed $value, string $type)
-    {
-        return $type !== 'varchar' && $type !== 'text' && $value === '' ? null : $value;
-    }
-
-    public function importTierPrices(iterable $prices)
-    {
-        $websiteMap = $this->info->fetchWebsiteMap($this->info->fetchStoreMap());
-
-        $this->transactional(function () use ($prices, $websiteMap) {
+        Transaction::run($this->sql, function () use ($prices, $websiteMap, $customerGroupMap): void {
             $productResolver = $this->resolverFactory->createSingleValueResolver(
                 'catalog_product_entity',
                 'sku',
@@ -649,21 +747,113 @@ class ProductImport
                 ['entity_id', 'customer_group_id', 'website_id', 'all_groups', 'qty', 'value', 'percentage_value']
             )
                 ->withResolver($productResolver)
-                ->onDuplicate(['all_groups', 'qty', 'value', 'percentage_value']);
+                ->onDuplicate(['value', 'percentage_value']);
 
             foreach ($prices as $row) {
+                $websiteId = ScopeCodeResolver::resolveWebsiteId((string)($row['website'] ?? ''), $websiteMap);
+                if ($websiteId === null) {
+                    continue;
+                }
+
+                $allGroups = (int)($row['all_groups'] ?? 0);
+                $customerGroupId = $this->resolveTierPriceCustomerGroupId($row, $allGroups, $customerGroupMap);
+                if ($customerGroupId === null) {
+                    continue;
+                }
+
+                $percentageValue = isset($row['percentage_value']) && $row['percentage_value'] !== ''
+                    ? (float)$row['percentage_value']
+                    : null;
+
                 $priceInsert = $priceInsert->withRow(
                     $productResolver->unresolved($row['sku']),
-                    (int)($row['customer_group_id'] ?? 0),
-                    (int)($websiteMap[$row['website']] ?? 0),
-                    (int)($row['all_groups'] ?? 0),
-                    (int)$row['qty'] ?? 0,
+                    $customerGroupId,
+                    $websiteId,
+                    $allGroups,
+                    (float)($row['qty'] ?? 0),
                     (float)($row['value'] ?? 0.0),
-                    isset($row['percentage_value']) ? (float)$row['percentage_value'] : null,
+                    $percentageValue
                 )->flushIfLimitReached($this->sql);
             }
 
             $priceInsert->executeIfNotEmpty($this->sql);
         });
+    }
+
+    public function importGroupedProductRelation(iterable $groupedRelations): void
+    {
+        $this->linkImport->importGroupedRelations($groupedRelations);
+    }
+
+    public function importProductLinks(iterable $links): void
+    {
+        $this->linkImport->importProductLinks($links);
+    }
+
+    public function importBundleOptions(iterable $rows): void
+    {
+        $this->bundleImport->importOptions($rows);
+    }
+
+    public function importBundleSelections(iterable $rows): void
+    {
+        $this->bundleImport->importSelections($rows);
+    }
+
+    public function importBundleSelectionPrices(iterable $rows): void
+    {
+        $this->bundleImport->importSelectionPrices($rows);
+    }
+
+    public function importCustomOptions(iterable $rows): void
+    {
+        $this->customOptionImport->importOptions($rows);
+    }
+
+    public function importCustomOptionValues(iterable $rows): void
+    {
+        $this->customOptionImport->importOptionValues($rows);
+    }
+
+    public function importDownloadableLinks(iterable $rows): void
+    {
+        $this->downloadableImport->importLinks($rows);
+    }
+
+    private function hasDefaultMsiSource(): bool
+    {
+        if (!$this->info->hasTable('inventory_source')) {
+            return false;
+        }
+
+        $select = $this->sql->select('inventory_source')
+            ->columns(['source_code'])
+            ->where(['source_code' => self::DEFAULT_MSI_SOURCE_CODE]);
+
+        $rows = iterator_to_array($this->sql->prepareStatementForSqlObject($select)->execute());
+        return count($rows) > 0;
+    }
+
+    /**
+     * @param array<string, mixed> $row
+     * @param array<string, int> $customerGroupMap
+     */
+    private function resolveTierPriceCustomerGroupId(array $row, int $allGroups, array $customerGroupMap): ?int
+    {
+        $rawCustomerGroup = (string)($row['customer_group_id'] ?? '');
+        if ($allGroups === 1 || $rawCustomerGroup === '') {
+            return 0;
+        }
+
+        if (is_numeric($rawCustomerGroup)) {
+            return (int)$rawCustomerGroup;
+        }
+
+        return $customerGroupMap[strtolower($rawCustomerGroup)] ?? null;
+    }
+
+    private function resolveEmptyValue(mixed $value, string $type): mixed
+    {
+        return $type !== 'varchar' && $type !== 'text' && $value === '' ? null : $value;
     }
 }

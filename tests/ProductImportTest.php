@@ -8,6 +8,9 @@ declare(strict_types=1);
 
 namespace EcomDev\MagentoMigration;
 
+use Laminas\Db\Adapter\Adapter;
+use Laminas\Db\Sql\Sql;
+use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 class ProductImportTest extends TestCase
@@ -17,6 +20,11 @@ class ProductImportTest extends TestCase
 
     /** @var TestDb */
     private $testDb;
+
+    /** @var Adapter */
+    private $connection;
+
+    private Sql $sql;
 
     /**
      * @var ProductInfo
@@ -29,35 +37,37 @@ class ProductImportTest extends TestCase
     /** @var TableRangeConditionGeneratorFactory */
     private $conditionFactory;
 
-    protected function setUp()
+    protected function setUp(): void
     {
         $this->testDb = new TestDb();
 
-        $connection = $this->testDb->createMagentoTwoConnection();
+        $this->connection = $this->testDb->createMagentoTwoConnection();
+        $this->sql = new Sql($this->connection);
+        $this->testDb->createSnapshot(
+            $this->testDb->listTablesLike('/^(store|eav_|catalog_|url_|inventory_source_item)/', $this->connection),
+            $this->connection
+        );
+        $this->testDb->ensureMultiStoreFixture($this->connection);
 
-        $this->import = ProductImport::createFromAdapter($connection);
+        $this->import = ProductImport::createFromAdapter($this->connection);
 
-        $this->productInfo = ProductInfoFactory::createFromAdapter($connection)
+        $this->productInfo = ProductInfoFactory::createFromAdapter($this->connection)
             ->withStoreMap(
                 ['us_en' => 'us_en', 'uk_en' => 'uk_en', 'eu_en' => 'eu_en']
             )
             ->create();
 
-        $this->eavMetadataImport = EavMetadataImport::createFromAdapter($connection);
-        $this->conditionFactory = TableRangeConditionGeneratorFactory::createFromAdapter($connection);
-
-        $this->testDb->createSnapshot(
-            $this->testDb->listTablesLike('/^(eav_|catalog_|url_)/')
-        );
+        $this->eavMetadataImport = EavMetadataImport::createFromAdapter($this->connection);
+        $this->conditionFactory = TableRangeConditionGeneratorFactory::createFromAdapter($this->connection);
     }
 
 
-    protected function tearDown()
+    protected function tearDown(): void
     {
         $this->testDb->restoreSnapshot();
     }
 
-    /** @test */
+    #[Test]
     public function importsBasicProductData()
     {
         $this->import->importProducts([
@@ -101,7 +111,7 @@ class ProductImportTest extends TestCase
         );
     }
 
-    /** @test */
+    #[Test]
     public function updatesBasicProducts()
     {
         $this->import->importProducts([
@@ -163,7 +173,7 @@ class ProductImportTest extends TestCase
         );
     }
 
-    /** @test */
+    #[Test]
     public function importsProductsWithCustomAttributeSets()
     {
         $this->eavMetadataImport->importAttributeSets(
@@ -215,7 +225,7 @@ class ProductImportTest extends TestCase
         );
     }
 
-    /** @test */
+    #[Test]
     public function ignoresProductsWithInvalidAttributeSet()
     {
         $this->import->importProducts(
@@ -251,7 +261,7 @@ class ProductImportTest extends TestCase
         );
     }
 
-    /** @test */
+    #[Test]
     public function importsProductAttributeValuesIntoDefaultStore()
     {
         $this->eavMetadataImport->importAttributeOptions([
@@ -300,7 +310,7 @@ class ProductImportTest extends TestCase
                 ['sku' => 'sku2', 'attribute' => 'name', 'value' => 'Sku 2', 'store' => ''],
                 ['sku' => 'sku1', 'attribute' => 'color', 'value' => 'Red', 'store' => ''],
                 ['sku' => 'sku2', 'attribute' => 'color', 'value' => 'Blue', 'store' => ''],
-                ['sku' => 'sku1', 'attribute' => 'price', 'value' => '100.0000', 'store' => ''],
+                ['sku' => 'sku1', 'attribute' => 'price', 'value' => '100.000000', 'store' => ''],
                 ['sku' => 'sku1', 'attribute' => 'description', 'value' => 'Some description 1', 'store' => ''],
                 ['sku' => 'sku2', 'attribute' => 'description', 'value' => 'Some description 2', 'store' => ''],
 
@@ -309,7 +319,7 @@ class ProductImportTest extends TestCase
         );
     }
 
-    /** @test */
+    #[Test]
     public function setsEmptyNonTextValuesIntoNullForAttributes()
     {
         $this->eavMetadataImport->importAttributeOptions([
@@ -353,7 +363,7 @@ class ProductImportTest extends TestCase
         );
     }
 
-    /** @test */
+    #[Test]
     public function updatesProductAttributeValuesIntoCountryStore()
     {
         $this->import->importProducts(
@@ -398,7 +408,7 @@ class ProductImportTest extends TestCase
 
     }
 
-    /** @test */
+    #[Test]
     public function importsProductAttributeValuesIntoCountryStore()
     {
 
@@ -438,8 +448,8 @@ class ProductImportTest extends TestCase
                 ['sku' => 'sku1', 'attribute' => 'name', 'value' => 'Sku 1 UK', 'store' => 'uk_en'],
                 ['sku' => 'sku2', 'attribute' => 'name', 'value' => 'Sku 2', 'store' => ''],
                 ['sku' => 'sku2', 'attribute' => 'name', 'value' => 'Sku 2 US', 'store' => 'us_en'],
-                ['sku' => 'sku1', 'attribute' => 'price', 'value' => '100.0000', 'store' => ''],
-                ['sku' => 'sku1', 'attribute' => 'price', 'value' => '300.0000', 'store' => 'us_en'],
+                ['sku' => 'sku1', 'attribute' => 'price', 'value' => '100.000000', 'store' => ''],
+                ['sku' => 'sku1', 'attribute' => 'price', 'value' => '300.000000', 'store' => 'us_en'],
                 ['sku' => 'sku1', 'attribute' => 'description', 'value' => 'Some description 1', 'store' => ''],
                 ['sku' => 'sku2', 'attribute' => 'description', 'value' => 'Some description 2', 'store' => ''],
             ],
@@ -447,7 +457,7 @@ class ProductImportTest extends TestCase
         );
     }
 
-    /** @test */
+    #[Test]
     public function importsProductWebsiteRelation()
     {
         $this->import->importProducts(
@@ -475,13 +485,13 @@ class ProductImportTest extends TestCase
         $this->assertThat(
             iterator_to_array($this->productInfo->fetchProductWebsite($this->createProductTableCondition())),
             $this->logicalAnd(
-                $this->contains(['sku' => 'sku1', 'store' => 'uk_en']),
-                $this->contains(['sku' => 'sku2', 'store' => 'us_en'])
+                $this->containsEqual(['sku' => 'sku1', 'store' => 'uk_en']),
+                $this->containsEqual(['sku' => 'sku2', 'store' => 'us_en'])
             )
         );
     }
 
-    /** @test */
+    #[Test]
     public function importsProductMultiSelectAttributes()
     {
         $this->eavMetadataImport->importAttributes([[
@@ -554,7 +564,7 @@ class ProductImportTest extends TestCase
         );
     }
 
-    /** @test */
+    #[Test]
     public function configurableProductImportIgnoresPriceAttributes()
     {
         $this->import->importProducts(
@@ -590,16 +600,16 @@ class ProductImportTest extends TestCase
                 ['sku' => 'sku1', 'attribute' => 'entity_id', 'value' => '0000000001', 'store' => ''],
                 ['sku' => 'sku2', 'attribute' => 'entity_id', 'value' => '0000000002', 'store' => ''],
                 ['sku' => 'sku3', 'attribute' => 'entity_id', 'value' => '0000000003', 'store' => ''],
-                ['sku' => 'sku1', 'attribute' => 'price', 'value' => '100.0000', 'store' => ''],
-                ['sku' => 'sku1', 'attribute' => 'special_price', 'value' => '80.0000', 'store' => ''],
-                ['sku' => 'sku3', 'attribute' => 'price', 'value' => '10.0000', 'store' => ''],
+                ['sku' => 'sku1', 'attribute' => 'price', 'value' => '100.000000', 'store' => ''],
+                ['sku' => 'sku1', 'attribute' => 'special_price', 'value' => '80.000000', 'store' => ''],
+                ['sku' => 'sku3', 'attribute' => 'price', 'value' => '10.000000', 'store' => ''],
             ],
             iterator_to_array($this->productInfo->fetchProductAttributes($this->createProductTableCondition()))
         );
     }
 
 
-    /** @test */
+    #[Test]
     public function importsProductCategoryRelation()
     {
         $categoryImport = CategoryImport::createFromAdapter(
@@ -640,15 +650,15 @@ class ProductImportTest extends TestCase
         $this->assertThat(
             iterator_to_array($this->productInfo->fetchProductCategories($this->createProductTableCondition())),
             $this->logicalAnd(
-                $this->contains(['sku' => 'sku1', 'category' => 'category_3', 'position' => 10]),
-                $this->contains(['sku' => 'sku1', 'category' => 'category_4', 'position' => 20]),
-                $this->contains(['sku' => 'sku2', 'category' => 'category_4', 'position' => 40]),
-                $this->contains(['sku' => 'sku2', 'category' => 'category_5', 'position' => 30])
+                $this->containsEqual(['sku' => 'sku1', 'category' => 'category_3', 'position' => 10]),
+                $this->containsEqual(['sku' => 'sku1', 'category' => 'category_4', 'position' => 20]),
+                $this->containsEqual(['sku' => 'sku2', 'category' => 'category_4', 'position' => 40]),
+                $this->containsEqual(['sku' => 'sku2', 'category' => 'category_5', 'position' => 30])
             )
         );
     }
 
-    /** @test */
+    #[Test]
     public function importsStockItems()
     {
         $this->import->importProducts(
@@ -685,7 +695,7 @@ class ProductImportTest extends TestCase
 
     }
 
-    /** @test */
+    #[Test]
     public function importBaseImageRecords()
     {
         $this->import->importProducts(
@@ -727,7 +737,7 @@ class ProductImportTest extends TestCase
         );
     }
 
-    /** @test */
+    #[Test]
     public function importFullImageRecordsWithStoreData()
     {
         $this->import->importProducts(
@@ -776,7 +786,7 @@ class ProductImportTest extends TestCase
         );
     }
 
-    /** @test */
+    #[Test]
     public function importsProductUrls()
     {
         $this->import->importProducts(
@@ -817,7 +827,7 @@ class ProductImportTest extends TestCase
         );
     }
 
-    /** @test */
+    #[Test]
     public function importsConfigurableProductAttributes()
     {
         $this->import->importProducts(
@@ -876,7 +886,7 @@ class ProductImportTest extends TestCase
         );
     }
 
-    /** @test */
+    #[Test]
     public function importsConfigurableProductRelations()
     {
         $this->import->importProducts(
@@ -946,8 +956,228 @@ class ProductImportTest extends TestCase
         );
     }
 
+    #[Test]
+    public function importsProductWebsiteUsingDirectWebsiteCodes(): void
+    {
+        $this->import->importProducts([
+            ['sku' => 'sku1', 'type' => 'simple', 'set' => 'Default'],
+            ['sku' => 'sku2', 'type' => 'simple', 'set' => 'Default'],
+        ]);
+
+        $this->import->importProductWebsite([
+            ['sku' => 'sku1', 'store' => 'eu'],
+            ['sku' => 'sku2', 'store' => 'uk'],
+        ]);
+
+        $this->assertThat(
+            iterator_to_array($this->productInfo->fetchProductWebsite($this->createProductTableCondition())),
+            $this->logicalAnd(
+                $this->containsEqual(['sku' => 'sku1', 'store' => 'eu_en']),
+                $this->containsEqual(['sku' => 'sku2', 'store' => 'uk_en'])
+            )
+        );
+    }
+
+    #[Test]
+    public function importsProductTierPricesForWebsiteAndStoreCodes(): void
+    {
+        $this->import->importProducts([
+            ['sku' => 'sku1', 'type' => 'simple', 'set' => 'Default'],
+        ]);
+
+        $this->import->importTierPrices([
+            [
+                'sku' => 'sku1',
+                'customer_group_id' => '0',
+                'website' => '',
+                'all_groups' => '1',
+                'qty' => '2',
+                'value' => '95.00',
+                'percentage_value' => '',
+            ],
+            [
+                'sku' => 'sku1',
+                'customer_group_id' => '0',
+                'website' => 'eu',
+                'all_groups' => '1',
+                'qty' => '5',
+                'value' => '89.99',
+                'percentage_value' => '',
+            ],
+            [
+                'sku' => 'sku1',
+                'customer_group_id' => '0',
+                'website' => 'uk_en',
+                'all_groups' => '1',
+                'qty' => '10',
+                'value' => '74.99',
+                'percentage_value' => '',
+            ],
+        ]);
+
+        $this->assertEquals(
+            [
+                [
+                    'sku' => 'sku1',
+                    'customer_group_id' => 0,
+                    'website' => '',
+                    'all_groups' => 1,
+                    'qty' => 2.0,
+                    'value' => 95.0,
+                    'percentage_value' => '',
+                ],
+                [
+                    'sku' => 'sku1',
+                    'customer_group_id' => 0,
+                    'website' => 'eu',
+                    'all_groups' => 1,
+                    'qty' => 5.0,
+                    'value' => 89.99,
+                    'percentage_value' => '',
+                ],
+                [
+                    'sku' => 'sku1',
+                    'customer_group_id' => 0,
+                    'website' => 'uk',
+                    'all_groups' => 1,
+                    'qty' => 10.0,
+                    'value' => 74.99,
+                    'percentage_value' => '',
+                ],
+            ],
+            iterator_to_array($this->productInfo->fetchProductTierPrices($this->createProductTableCondition()))
+        );
+    }
+
+    #[Test]
+    public function synchronizesMsiInventorySourceItemsOnStockImport(): void
+    {
+        $this->import->importProducts([
+            ['sku' => 'sku1', 'type' => 'simple', 'set' => 'Default'],
+            ['sku' => 'sku2', 'type' => 'simple', 'set' => 'Default'],
+        ]);
+
+        $this->import->importStock([
+            ['sku' => 'sku1', 'stock' => '1', 'in_stock' => '1', 'qty' => '42'],
+            ['sku' => 'sku2', 'stock' => '1', 'in_stock' => '0', 'qty' => '0'],
+        ]);
+
+        $this->assertSame(
+            [
+                ['source_code' => 'default', 'sku' => 'sku1', 'quantity' => 42.0, 'status' => 1],
+                ['source_code' => 'default', 'sku' => 'sku2', 'quantity' => 0.0, 'status' => 0],
+            ],
+            $this->fetchMsiSourceItems()
+        );
+    }
+
+    #[Test]
+    public function skipsOrphanNonDefaultStockAndCompositeProductsInMsiFallback(): void
+    {
+        $this->import->importProducts([
+            ['sku' => 'simple-1', 'type' => 'simple', 'set' => 'Default'],
+            ['sku' => 'config-1', 'type' => 'configurable', 'set' => 'Default'],
+            ['sku' => 'bundle-1', 'type' => 'bundle', 'set' => 'Default'],
+            ['sku' => 'grouped-1', 'type' => 'grouped', 'set' => 'Default'],
+        ]);
+
+        $this->import->importStock([
+            ['sku' => 'simple-1', 'stock' => '1', 'in_stock' => '1', 'qty' => '15'],
+            ['sku' => 'simple-1', 'stock' => '2', 'in_stock' => '0', 'qty' => '99'],
+            ['sku' => 'config-1', 'stock' => '1', 'in_stock' => '1', 'qty' => '0'],
+            ['sku' => 'bundle-1', 'stock' => '1', 'in_stock' => '1', 'qty' => '0'],
+            ['sku' => 'grouped-1', 'stock' => '1', 'in_stock' => '1', 'qty' => '0'],
+            ['sku' => 'missing-sku', 'stock' => '1', 'in_stock' => '1', 'qty' => '5'],
+        ]);
+
+        $this->assertSame(
+            [
+                ['source_code' => 'default', 'sku' => 'simple-1', 'quantity' => 15.0, 'status' => 1],
+            ],
+            $this->fetchMsiSourceItems()
+        );
+
+        $legacyStockSkus = array_column(
+            iterator_to_array($this->productInfo->fetchProductStock($this->createProductTableCondition())),
+            'sku'
+        );
+        $this->assertContains('config-1', $legacyStockSkus);
+        $this->assertContains('bundle-1', $legacyStockSkus);
+        $this->assertContains('grouped-1', $legacyStockSkus);
+        $this->assertNotContains('missing-sku', $legacyStockSkus);
+    }
+
+    #[Test]
+    public function normalizesAllGroupsTierPriceCustomerGroupIdAndUpdatesIdempotently(): void
+    {
+        $this->import->importProducts([
+            ['sku' => 'sku1', 'type' => 'simple', 'set' => 'Default'],
+        ]);
+
+        $this->import->importTierPrices([
+            [
+                'sku' => 'sku1',
+                'customer_group_id' => '3',
+                'website' => '',
+                'all_groups' => '1',
+                'qty' => '5',
+                'value' => '80.00',
+                'percentage_value' => '',
+            ],
+        ]);
+
+        $this->import->importTierPrices([
+            [
+                'sku' => 'sku1',
+                'customer_group_id' => '2',
+                'website' => '',
+                'all_groups' => '1',
+                'qty' => '5',
+                'value' => '75.00',
+                'percentage_value' => '',
+            ],
+        ]);
+
+        $this->assertSame(
+            [
+                [
+                    'sku' => 'sku1',
+                    'customer_group_id' => 0,
+                    'website' => '',
+                    'all_groups' => 1,
+                    'qty' => 5.0,
+                    'value' => 75.0,
+                    'percentage_value' => '',
+                ],
+            ],
+            iterator_to_array($this->productInfo->fetchProductTierPrices($this->createProductTableCondition()))
+        );
+    }
+
     private function createProductTableCondition(): SelectConditionGenerator
-{
-    return $this->conditionFactory->createForTable('catalog_product_entity', 'entity_id');
-}
+    {
+        return $this->conditionFactory->createForTable('catalog_product_entity', 'entity_id');
+    }
+
+    /**
+     * @return array<int, array{source_code: string, sku: string, quantity: float, status: int}>
+     */
+    private function fetchMsiSourceItems(): array
+    {
+        $select = $this->sql->select('inventory_source_item')
+            ->columns(['source_code', 'sku', 'quantity', 'status'])
+            ->order('sku ASC');
+
+        $items = [];
+        foreach ($this->sql->prepareStatementForSqlObject($select)->execute() as $row) {
+            $items[] = [
+                'source_code' => (string)$row['source_code'],
+                'sku' => (string)$row['sku'],
+                'quantity' => (float)$row['quantity'],
+                'status' => (int)$row['status'],
+            ];
+        }
+
+        return $items;
+    }
 }
