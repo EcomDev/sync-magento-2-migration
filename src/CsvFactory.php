@@ -61,8 +61,8 @@ class CsvFactory
     public function createWriter(string $fileName, array $headers): CsvWriter
     {
         $csvFile = new \SplFileObject($this->currentDirectory . DIRECTORY_SEPARATOR . $fileName, 'w');
-        $csvFile->setCsvControl(',', '"', "\0");
-        $csvFile->fputcsv($headers);
+        $csvFile->setCsvControl(',', '"', '');
+        $csvFile->fputcsv($headers, ',', '"', '');
 
         return new CsvWriter(
             $csvFile,
@@ -71,6 +71,11 @@ class CsvFactory
             $this->mappings[$fileName] ?? [],
             $this->encodedData
         );
+    }
+
+    public function hasFile(string $fileName): bool
+    {
+        return file_exists($this->currentDirectory . DIRECTORY_SEPARATOR . $fileName);
     }
 
     /**

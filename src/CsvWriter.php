@@ -9,8 +9,6 @@ declare(strict_types=1);
 namespace EcomDev\MagentoMigration;
 
 
-use phpDocumentor\Reflection\Types\Boolean;
-
 class CsvWriter
 {
     /**
@@ -84,6 +82,6 @@ class CsvWriter
         if ($this->encodeData) {
             $csvRow = array_map('base64_encode', $csvRow);
         }
-        $this->writer->fputcsv($csvRow);
+        $this->writer->fputcsv($csvRow, ',', '"', '');
     }
 }
