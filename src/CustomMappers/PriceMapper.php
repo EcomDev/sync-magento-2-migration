@@ -23,7 +23,7 @@ class PriceMapper implements RowMapper
             }
             if (in_array($row['attribute'], ['price', 'special_price'], true) && $row['store'] === '') {
                  foreach ($this->rates as $code => $rate) {
-                     yield ['store' => $code, 'value' => $row['value']*$rate] + $row;
+                     yield ['store' => $code, 'value' => round($row['value'] * $rate, 4)] + $row;
                  }
             }
         }

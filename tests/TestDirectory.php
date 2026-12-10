@@ -50,14 +50,14 @@ class TestDirectory
             return;
         }
 
-        // Remove all temporary files and directories
+        // Remove all temporary files and directories (never follow symlinks via getRealPath)
         foreach ($this->listAllItems() as $item) {
-            if ($item->isDir()) {
-                rmdir($item->getRealPath());
+            if ($item->isDir() && !$item->isLink()) {
+                rmdir($item->getPathname());
                 continue;
             }
 
-            unlink($item->getRealPath());
+            unlink($item->getPathname());
         }
 
         rmdir($this->path);

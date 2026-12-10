@@ -24,8 +24,10 @@ class ConnectionPool
             'username' => $this->username,
             'password' => $this->password,
             'database' => $this->database,
+            'charset' => 'utf8mb4',
             'driver_options' => [
-                PDO::MYSQL_ATTR_USE_BUFFERED_QUERY => 0
+                PDO\Mysql::ATTR_USE_BUFFERED_QUERY => false,
+                PDO\Mysql::ATTR_STRINGIFY_FETCHES => false,
             ]
         ]);
     }

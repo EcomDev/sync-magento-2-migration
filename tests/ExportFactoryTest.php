@@ -8,34 +8,30 @@ declare(strict_types=1);
 
 namespace EcomDev\MagentoMigration;
 
-
-use Magento\MediaStorage\Model\File\Storage\DatabaseFactory;
+use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 class ExportFactoryTest extends TestCase
 {
-    /** @var MagentoExportFactory */
-    private $factory;
+    private MagentoExportFactory $factory;
 
-    /** @var TestDirectory */
-    private $testDirectory;
+    private TestDirectory $testDirectory;
 
-    /** @var TestDb */
-    private $testDb;
+    private TestDb $testDb;
 
-    protected function setUp()
+    protected function setUp(): void
     {
         $this->factory = new MagentoExportFactory();
         $this->testDirectory = TestDirectory::create();
         $this->testDb = new TestDb();
     }
 
-    /** @test */
-    public function createdTargetExportDirectory()
+    #[Test]
+    public function createdTargetExportDirectory(): void
     {
         $directory = $this->testDirectory->resolvePath('export-target/dir');
 
-        $this->factory->create($directory, $this->testDb->createMagentoOneConnection());
+        $this->factory->create($directory, $this->testDb->createSampleDataConnection());
 
         $this->assertDirectoryExists($directory);
     }

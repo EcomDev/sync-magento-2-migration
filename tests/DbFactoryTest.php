@@ -8,29 +8,31 @@ declare(strict_types=1);
 
 namespace EcomDev\MagentoMigration;
 
-
-use PHPUnit\Framework\TestCase;
 use Laminas\Db\Adapter\Adapter;
+use PHPUnit\Framework\Attributes\Test;
+use PHPUnit\Framework\TestCase;
 
 class DbFactoryTest extends TestCase
 {
-    /** @var DbFactory */
-    private $factory;
+    private DbFactory $factory;
 
-    protected function setUp()
+    private TestDb $testDb;
+
+    protected function setUp(): void
     {
         $this->factory = new DbFactory();
+        $this->testDb = new TestDb($this->factory);
     }
 
-    /** @test */
-    public function createsDatabaseConnection()
+    #[Test]
+    public function createsDatabaseConnection(): void
     {
         $connection = $this->createConnection();
         $this->assertInstanceOf(Adapter::class, $connection);
     }
 
-    /** @test */
-    public function executesDatabaseQuery()
+    #[Test]
+    public function executesDatabaseQuery(): void
     {
         $this->assertEquals(
             [['1+1' => 2]],
@@ -40,11 +42,12 @@ class DbFactoryTest extends TestCase
 
     private function createConnection(): Adapter
     {
+        $settings = $this->testDb->getSampleDataSettings();
         return $this->factory->createConnection(
-            $_ENV['DB_HOST'],
-            $_ENV['DB_USER'],
-            $_ENV['DB_PASSWORD'],
-            $_ENV['DB_NAME']
+            $settings->host,
+            $settings->user,
+            $settings->password,
+            $settings->database
         );
     }
 }

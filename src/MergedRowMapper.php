@@ -17,7 +17,7 @@ class MergedRowMapper implements RowMapper
     /** @var CsvReader */
     private $csvReader;
 
-    public function __construct(CsvReader $csvReader = null)
+    public function __construct(?CsvReader $csvReader = null)
     {
         $this->csvReader = $csvReader ?? new CsvReader();
     }

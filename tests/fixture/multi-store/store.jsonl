@@ -1,0 +1,4 @@
+["store_id","code","website_id","group_id","name","sort_order","is_active"]
+[2,"us_en",2,2,"English US",0,1]
+[3,"eu_en",3,3,"English EU",1,1]
+[4,"uk_en",4,4,"English UK",2,1]

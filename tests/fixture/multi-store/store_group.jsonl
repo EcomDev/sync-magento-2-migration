@@ -1,0 +1,4 @@
+["group_id","website_id","name","root_category_id","default_store_id","code"]
+[2,2,"Customer US",2,2,"us_group"]
+[3,3,"Customer EU",2,3,"eu_group"]
+[4,4,"Customer UK",2,4,"uk_group"]
