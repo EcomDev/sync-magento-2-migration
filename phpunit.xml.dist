@@ -1,13 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-         xsi:noNamespaceSchemaLocation="https://schema.phpunit.de/7/phpunit.xsd"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
          colors="true"
-         verbose="true">
+         bootstrap="vendor/autoload.php">
+    <testsuites>
+        <testsuite name="EcomDev Magento 2 Migration">
+            <directory>tests</directory>
+        </testsuite>
+    </testsuites>
     <php>
-        <env name="DB_USER" value="root" />
-        <env name="DB_HOST" value="localhost" />
-        <env name="DB_NAME_M2" value="magento2_clean" />
-        <env name="DB_NAME" value="magento1" />
-        <env name="DB_PASSWORD" value="tests" />
+        <env name="MAGENTO_DATA_DISTRIBUTION" value="magento" />
     </php>
 </phpunit>
