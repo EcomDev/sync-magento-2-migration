@@ -1,0 +1,6 @@
+["scope","scope_id","path","value"]
+["default",0,"catalog/price/scope","1"]
+["websites",4,"currency/options/base","GBP"]
+["stores",4,"general/locale/code","en_GB"]
+["default",0,"catalog/custom/token","0:3:SecretPayload"]
+["default",0,"payment/paypal/api_password","topsecret"]
