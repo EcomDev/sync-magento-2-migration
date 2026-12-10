@@ -27,6 +27,7 @@ class TableResolverTest extends TestCase
         'some_table',
         'another_table',
         'table_with_numeric_text',
+        'multi_source_table',
     ];
 
     /** @var TableResolverFactory */
@@ -398,6 +399,135 @@ class TableResolverTest extends TestCase
             ],
             $this->fetchTableData('another_table')
         );
+    }
+
+    #[Test]
+    public function resolvesExistingIdWithMultiSourceResolver(): void
+    {
+        $this->seedMultiSourceRow(5, 1, 2, 'existing');
+        [$multiResolver] = $this->createMultiSourceResolvers();
+
+        $identifier = $multiResolver->unresolved([
+            'some_id' => 'value1',
+            'another_id' => ['value1', 'value3'],
+        ]);
+
+        $this->assertSame(5, $multiResolver->resolve($identifier));
+    }
+
+    #[Test]
+    public function allocatesMissingIdWithMultiSourceResolver(): void
+    {
+        $this->seedMultiSourceRow(5, 1, 2, 'existing');
+        [$multiResolver] = $this->createMultiSourceResolvers();
+
+        $identifier = $multiResolver->unresolved([
+            'some_id' => 'value3',
+            'another_id' => ['value2', 'value1'],
+        ]);
+
+        $this->assertSame(6, $multiResolver->resolve($identifier));
+        $this->assertTrue($multiResolver->isAllocatedId(6));
+    }
+
+    #[Test]
+    public function skipsUnresolvableMultiSourceRowsInInsertOnDuplicate(): void
+    {
+        $this->seedMultiSourceRow(5, 1, 2, 'existing');
+        [$multiResolver, $someResolver, $anotherResolver] = $this->createMultiSourceResolvers();
+
+        InsertOnDuplicate::create('multi_source_table', ['id', 'some_id', 'another_id', 'label'])
+            ->withResolver($multiResolver)
+            ->withResolver($someResolver)
+            ->withResolver($anotherResolver)
+            ->onDuplicate(['label'])
+            ->withRow(
+                $multiResolver->unresolved(['some_id' => 'value1', 'another_id' => ['value1', 'value3']]),
+                $someResolver->unresolved('value1'),
+                $anotherResolver->unresolved(['value1', 'value3']),
+                'updated'
+            )
+            ->withRow(
+                $multiResolver->unresolved(['some_id' => 'missing', 'another_id' => ['value2', 'value1']]),
+                $someResolver->unresolved('missing'),
+                $anotherResolver->unresolved(['value2', 'value1']),
+                'skipped-first'
+            )
+            ->withRow(
+                $multiResolver->unresolved(['some_id' => 'value3', 'another_id' => ['missing', 'value1']]),
+                $someResolver->unresolved('value3'),
+                $anotherResolver->unresolved(['missing', 'value1']),
+                'skipped-second'
+            )
+            ->executeIfNotEmpty($this->sql);
+
+        $this->assertEquals(
+            [
+                ['id' => '5', 'some_id' => '1', 'another_id' => '2', 'label' => 'updated'],
+            ],
+            $this->fetchTableData('multi_source_table')
+        );
+    }
+
+    #[Test]
+    public function multiSourceResolverThrowsWhenAutoIncrementDisabledAndRowMissing(): void
+    {
+        $this->createMultiSourceTable();
+        [$multiResolver] = $this->createMultiSourceResolvers();
+        $multiResolver = $multiResolver->withoutAutoIncrement();
+
+        $missingId = $multiResolver->unresolved([
+            'some_id' => 'value3',
+            'another_id' => ['value2', 'value1'],
+        ]);
+
+        $this->expectException(IdentifierNotResolved::class);
+        $multiResolver->resolve($missingId);
+    }
+
+    /**
+     * @return array{0: MultiSourceResolver, 1: SingleTableResolver, 2: CombinedTableResolver}
+     */
+    private function createMultiSourceResolvers(): array
+    {
+        $someResolver = $this->resolverFactory->createSingleValueResolver('some_table', 'other', 'id');
+        $anotherResolver = $this->resolverFactory
+            ->createCombinedValueResolver('another_table', 'id', 'second_other', 'other_id', $someResolver)
+            ->withoutAutoIncrement();
+
+        $multiResolver = $this->resolverFactory
+            ->createMultiSourceResolver('multi_source_table', 'id', [
+                'some_id' => $someResolver,
+                'another_id' => $anotherResolver,
+            ])
+            ->withDefaultValues(['label' => '']);
+
+        return [$multiResolver, $someResolver, $anotherResolver];
+    }
+
+    private function seedMultiSourceRow(int $id, int $someId, int $anotherId, string $label): void
+    {
+        $this->createMultiSourceTable();
+        $this->sql->prepareStatementForSqlObject(
+            $this->sql->insert('multi_source_table')->values([
+                'id' => $id,
+                'some_id' => $someId,
+                'another_id' => $anotherId,
+                'label' => $label,
+            ])
+        )->execute();
+    }
+
+    private function createMultiSourceTable(): void
+    {
+        $table = new CreateTable('multi_source_table');
+        $table->addColumn(new Integer('id', false, null, ['identity' => true]))
+            ->addColumn(new Integer('some_id'))
+            ->addColumn(new Integer('another_id'))
+            ->addColumn(new Varchar('label', 255))
+            ->addConstraint(new PrimaryKey('id'))
+            ->addConstraint(new Index(['some_id', 'another_id']));
+        $this->connection->createStatement($this->sql->buildSqlString($table))->execute();
     }
 
     protected function loadTableFixtures(Adapter $connection): void

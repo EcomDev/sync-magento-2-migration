@@ -44,4 +44,20 @@ class TableResolverFactory
             $foreignResolver
         );
     }
+
+    /**
+     * @param array<string, IdResolver> $columnResolvers
+     */
+    public function createMultiSourceResolver(
+        string $tableName,
+        string $targetField,
+        array $columnResolvers
+    ): MultiSourceResolver {
+        return new MultiSourceResolver(
+            $this->sql,
+            $tableName,
+            $targetField,
+            $columnResolvers
+        );
+    }
 }
