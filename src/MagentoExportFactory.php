@@ -9,23 +9,29 @@ declare(strict_types=1);
 namespace EcomDev\MagentoMigration;
 
 use Laminas\Db\Adapter\Adapter;
+use Laminas\Db\Sql\Sql;
 
 class MagentoExportFactory
 {
-    private $configuration = [];
+    private array $configuration = [];
 
-    public function create(string $targetDirectory, Adapter $adapter, bool $encodeData = false): MagentoExport
-    {
+    public function create(
+        string $targetDirectory,
+        Adapter $adapter,
+        bool $encodeData = false,
+        bool $allowEncryptedConfig = false
+    ): MagentoExport {
         if (!is_dir($targetDirectory)) {
             mkdir($targetDirectory, 0755, true);
         }
 
         $csvFactory = new CsvFactory($targetDirectory, $encodeData);
 
-        $eavInfo = MagentoEavInfo::createFromAdapter($adapter);
+        $sql = new Sql($adapter);
+        $eavInfo = new MagentoEavInfo($sql);
 
         foreach ($this->configuration as $fileName => $options) {
-            if (!isset($options['skip']) && !isset($options['map'])) {
+            if (!is_array($options) || (!isset($options['skip']) && !isset($options['map']))) {
                 continue;
             }
 
@@ -41,14 +47,19 @@ class MagentoExportFactory
             }
         }
 
+        $allStoreCodes = array_keys($eavInfo->fetchStoreMap());
+        $defaultStoresMap = $allStoreCodes ? array_combine($allStoreCodes, $allStoreCodes) : [];
+
+        $configuredStores = $this->configuration['category']['stores'] ?? $defaultStoresMap;
+        $configuredActiveFilter = $this->configuration['category']['active_filter'] ?? array_keys($configuredStores);
+
         $categoryFactory = CategoryInfoFactory::createFromAdapter($adapter)
-            ->withStoreFilter($this->configuration['category']['active_filter'] ?? [])
-            ->withStoreMap($this->configuration['category']['stores'] ?? []);
+            ->withStoreFilter($configuredActiveFilter)
+            ->withStoreMap($configuredStores);
 
         $productFactory = ProductInfoFactory::createFromAdapter($adapter)
-            ->withStoreMap($this->configuration['category']['stores'] ?? [])
+            ->withStoreMap($configuredStores)
             ->withIgnoredAttributes($this->configuration['product']['ignored_attributes'] ?? []);
-
 
         $customerFactory = CustomerFeedFactory::createFromAdapter($adapter);
 
@@ -66,16 +77,25 @@ class MagentoExportFactory
         $productFactory = $mapperTypes['product'];
         $customerFactory = $mapperTypes['customer'];
 
+        $configFilter = ConfigPathFilter::fromOptions(
+            is_array($this->configuration['config'] ?? null) ? $this->configuration['config'] : [],
+            $allowEncryptedConfig
+        );
 
         return new MagentoExport(
+            new StoreExport($sql, $csvFactory),
+            new ConfigExport($eavInfo, $sql, $csvFactory, $configFilter),
+            new TaxExport($sql, $csvFactory),
             new EavMetadataExport($eavInfo, $csvFactory),
             new CategoryExport($categoryFactory->create(), $csvFactory),
+            new CmsExport($eavInfo, $sql, $csvFactory),
             new ProductExport(
                 $productFactory->create(),
                 TableRangeConditionGeneratorFactory::createFromAdapter($adapter)
                     ->createForTable('catalog_product_entity', 'entity_id'),
                 $csvFactory
             ),
+            new InventoryExport($eavInfo, $sql, $csvFactory),
             new CustomerExport(
                 $customerFactory->create(),
                 TableRangeConditionGeneratorFactory::createFromAdapter($adapter)
