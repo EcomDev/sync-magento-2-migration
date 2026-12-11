@@ -64,7 +64,8 @@ class MagentoEavInfo
                 [
                     'name' => 'frontend_label',
                     'code' => 'attribute_code',
-                    'type' => 'backend_type'
+                    'type' => 'backend_type',
+                    'input' => 'frontend_input',
                 ]
             )
             ->join(
@@ -91,6 +92,46 @@ class MagentoEavInfo
 
         foreach ($this->sql->prepareStatementForSqlObject($select)->execute() as $row) {
             $result[$row['code']] = $row;
+        }
+
+        return $result;
+    }
+
+    /**
+     * @param list<string> $attributeCodes
+     * @return array<string, array{id: int, code: string, type: string, input: string}>
+     */
+    public function fetchCategoryAttributes(array $attributeCodes = []): array
+    {
+        $select = $this->sql->select()
+            ->from(['attribute' => 'eav_attribute'])
+            ->columns([
+                'id' => 'attribute_id',
+                'code' => 'attribute_code',
+                'type' => 'backend_type',
+                'input' => 'frontend_input',
+            ])
+            ->join(
+                ['entity_type' => 'eav_entity_type'],
+                'entity_type.entity_type_id = attribute.entity_type_id',
+                []
+            )
+            ->where(static function (Where $where) use ($attributeCodes): void {
+                $where->equalTo('entity_type.entity_type_code', 'catalog_category');
+                $where->notEqualTo('attribute.backend_type', 'static');
+                if ($attributeCodes) {
+                    $where->in('attribute.attribute_code', $attributeCodes);
+                }
+            });
+
+        $result = [];
+        foreach ($this->sql->prepareStatementForSqlObject($select)->execute() as $row) {
+            $result[$row['code']] = [
+                'id' => (int)$row['id'],
+                'code' => (string)$row['code'],
+                'type' => (string)$row['type'],
+                'input' => (string)$row['input'],
+            ];
         }
 
         return $result;
@@ -181,18 +222,20 @@ class MagentoEavInfo
         }
     }
 
-    private function isOptionAttribute($row): bool
+    public static function isOptionInput(string $input): bool
     {
-        if (in_array($row['frontend_input'], ['select', 'swatch_visual', 'swatch_text', 'multiselect'], true)) {
-            return in_array($row['backend_type'], ['int', 'varchar'], true)
-                && in_array($row['source_model'], [
-                    null,
-                    '',
-                    'Magento\Eav\Model\Entity\Attribute\Source\Table',
-                ], true);
-        }
+        return $input === 'select' || $input === 'multiselect';
+    }
 
-        return false;
+    private function isOptionAttribute(array $row): bool
+    {
+        return self::isOptionInput((string)$row['frontend_input'])
+            && ($row['backend_type'] === 'int' || $row['backend_type'] === 'varchar')
+            && in_array($row['source_model'], [
+                null,
+                '',
+                'Magento\Eav\Model\Entity\Attribute\Source\Table',
+            ], true);
     }
 
     public function fetchAttributeSets(array $attributeCodes): iterable

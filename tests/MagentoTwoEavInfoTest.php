@@ -46,9 +46,43 @@ class MagentoTwoEavInfoTest extends TestCase
                 $this->arrayHasKey('name'),
                 $this->arrayHasKey('description'),
                 $this->arrayHasKey('url_key'),
-                $this->containsEqual(['name' => 'Product Name', 'code' => 'name', 'type' => 'varchar']),
-                $this->containsEqual(['name' => 'Description', 'code' => 'description', 'type' => 'text']),
-                $this->containsEqual(['name' => 'URL Key', 'code' => 'url_key', 'type' => 'varchar'])
+                $this->containsEqual(['name' => 'Product Name', 'code' => 'name', 'type' => 'varchar', 'input' => 'text']),
+                $this->containsEqual(['name' => 'Description', 'code' => 'description', 'type' => 'text', 'input' => 'textarea']),
+                $this->containsEqual(['name' => 'URL Key', 'code' => 'url_key', 'type' => 'varchar', 'input' => 'text'])
+            )
+        );
+    }
+
+    #[Test]
+    public function fetchesBasicCategoryAttributeInformation(): void
+    {
+        $attributes = $this->info->fetchCategoryAttributes();
+        $ids = $this->info->fetchAttributeIds('catalog_category', ['name', 'description', 'landing_page']);
+
+        $this->assertThat(
+            $attributes,
+            $this->logicalAnd(
+                $this->arrayHasKey('name'),
+                $this->arrayHasKey('description'),
+                $this->arrayHasKey('landing_page'),
+                $this->containsEqual(['id' => $ids['name'], 'code' => 'name', 'type' => 'varchar', 'input' => 'text']),
+                $this->containsEqual(['id' => $ids['description'], 'code' => 'description', 'type' => 'text', 'input' => 'textarea']),
+                $this->containsEqual(['id' => $ids['landing_page'], 'code' => 'landing_page', 'type' => 'int', 'input' => 'select'])
+            )
+        );
+    }
+
+    #[Test]
+    public function filtersCategoryAttributesByCode(): void
+    {
+        $attributeCodes = array_keys($this->info->fetchCategoryAttributes(['name', 'landing_page']));
+
+        $this->assertThat(
+            $attributeCodes,
+            $this->logicalAnd(
+                $this->containsEqual('name'),
+                $this->containsEqual('landing_page'),
+                $this->logicalNot($this->containsEqual('description'))
             )
         );
     }
