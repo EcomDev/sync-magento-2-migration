@@ -16,18 +16,18 @@ use Laminas\Db\Sql\Where;
 
 class CustomerFeed implements Feed
 {
-    const CUSTOMER_FIELDS = [
+    public const array CUSTOMER_FIELDS = [
         'email', 'website', 'store', 'prefix',
         'firstname', 'middlename', 'lastname', 'suffix', 'password_hash',
         'group', 'created_at', 'dob', 'gender'
     ];
 
-    const CUSTOMER_ADDRESS_FIELDS = [
+    public const array CUSTOMER_ADDRESS_FIELDS = [
         'email', 'prefix', 'firstname', 'middlename', 'lastname', 'suffix', 'company',
         'street', 'city', 'country_id', 'region', 'postcode', 'telephone', 'fax'
     ];
 
-    const CUSTOMER_BALANCE_FIELDS = [
+    public const array CUSTOMER_BALANCE_FIELDS = [
         'email', 'website', 'value', 'currency'
     ];
 

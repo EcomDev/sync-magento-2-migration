@@ -11,6 +11,7 @@ namespace EcomDev\MagentoMigration;
 
 use EcomDev\MagentoMigration\Sql\InsertOnDuplicate;
 use EcomDev\MagentoMigration\Sql\TableResolverFactory;
+use EcomDev\MagentoMigration\Sql\Transaction;
 use Laminas\Db\Adapter\Adapter;
 use Laminas\Db\Sql\Sql;
 
@@ -27,15 +28,15 @@ class CustomerImport
      */
     private $eavInfo;
 
-    const NOT_SPECIFIED = 'Not Specified';
+    public const string NOT_SPECIFIED = 'Not Specified';
 
-    const CUSTOMER_FIELDS = [
-        'email', 'website_id', 'store_id', 'group_id', 'created_at', 'prefix',
+    public const array CUSTOMER_FIELDS = [
+        'email', 'website_id', 'store_id', 'group_id', 'prefix',
         'firstname', 'middlename', 'lastname', 'suffix', 'dob', 'password_hash',
         'gender'
     ];
 
-    const CUSTOMER_ADDRESS_FIELDS = [
+    public const array CUSTOMER_ADDRESS_FIELDS = [
         'entity_id', 'parent_id', 'prefix',
         'firstname', 'middlename', 'lastname', 'suffix',
         'company', 'street', 'region', 'region_id', 'city', 'country_id',
@@ -65,8 +66,8 @@ class CustomerImport
 
     public function importCustomers(iterable $customers): void
     {
-        $this->transactional(function () use ($customers) {
-            $genderOptions = array_flip($this->eavInfo->fetchAttributeOptions('customer', ['gender'])['gender']);
+        Transaction::run($this->sql, function () use ($customers) {
+            $genderOptions = array_flip($this->eavInfo->fetchAttributeOptions('customer', ['gender'])['gender'] ?? []);
             $select = $this->sql->select('customer_group')
                 ->columns(['id' => 'customer_group_id', 'code' => 'customer_group_code'])
             ;
@@ -78,39 +79,23 @@ class CustomerImport
 
             $storeMap = $this->eavInfo->fetchStoreMap();
 
-            $websiteMap = $this->eavInfo->fetchWebsiteMap($storeMap);
+            $websiteMap = $this->eavInfo->fetchDirectWebsiteMap() + $this->eavInfo->fetchWebsiteMap($storeMap);
 
             $insert = InsertOnDuplicate::create('customer_entity', self::CUSTOMER_FIELDS)
-                        ->onDuplicate(self::CUSTOMER_FIELDS);
+                ->onDuplicate(self::CUSTOMER_FIELDS);
 
             foreach ($customers as $customer) {
                 $customer['website_id'] = $websiteMap[$customer['website']] ?? 0;
-                $customer['store_id'] = $websiteMap[$customer['store']] ?? 0;
+                $customer['store_id'] = $storeMap[$customer['store']] ?? 0;
                 $customer['group_id'] = $groupMap[$customer['group']] ?? 1;
                 $customer['gender'] = $genderOptions[$customer['gender'] ?: self::NOT_SPECIFIED] ?? null;
+                $customer['dob'] = ($customer['dob'] ?? '') !== '' ? $customer['dob'] : null;
 
-                $insert->withAssocRow(
-                    $customer
-                );
-
-                $insert = $insert->flushIfLimitReached($this->sql);
+                $insert = $insert->withAssocRow($customer)->flushIfLimitReached($this->sql);
             }
 
             $insert->executeIfNotEmpty($this->sql);
         });
-    }
-
-    private function transactional(callable $codeBlock)
-    {
-        $connection = $this->sql->getAdapter()->getDriver()->getConnection();
-        $connection->beginTransaction();
-        try {
-            $codeBlock();
-            $connection->commit();
-        } catch (\Throwable $e) {
-            $connection->rollback();
-            throw $e;
-        }
     }
 
     public function importCustomerAddresses(iterable $addresses): void
@@ -127,7 +112,14 @@ class CustomerImport
             'street',
             'parent_id',
             $customerResolver
-        );
+        )->withDefaultValues([
+            'city' => '',
+            'country_id' => '',
+            'firstname' => '',
+            'lastname' => '',
+            'postcode' => '',
+            'telephone' => '',
+        ]);
 
         $regionMap = [];
 
@@ -181,7 +173,7 @@ class CustomerImport
 
         $storeMap = $this->eavInfo->fetchStoreMap();
 
-        $websiteMap = $this->eavInfo->fetchWebsiteMap($storeMap);
+        $websiteMap = $this->eavInfo->fetchDirectWebsiteMap() + $this->eavInfo->fetchWebsiteMap($storeMap);
 
         $insertBalance = InsertOnDuplicate::create(
                 'magento_customerbalance',
