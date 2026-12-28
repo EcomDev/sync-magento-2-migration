@@ -69,9 +69,18 @@ class StoreImportTest extends TestCase
         $groupMap = $this->eavInfo->fetchGroupMap();
         $storeMap = $this->eavInfo->fetchStoreMap();
 
-        $this->assertSame($groupMap['nl_shop_store'], (int)$this->fetchWebsiteRow('nl_shop')['default_group_id']);
-        $this->assertSame($storeMap['be_nl'], (int)$this->fetchGroupRow('be_shop_store')['default_store_id']);
-        $this->assertArrayHasKey('be_fr', $storeMap);
+        $this->assertEquals(
+            [
+                'nl_default_group_id' => $groupMap['nl_shop_store'],
+                'be_default_store_id' => $storeMap['be_nl'],
+                'has_be_fr' => true,
+            ],
+            [
+                'nl_default_group_id' => (int)$this->fetchWebsiteRow('nl_shop')['default_group_id'],
+                'be_default_store_id' => (int)$this->fetchGroupRow('be_shop_store')['default_store_id'],
+                'has_be_fr' => isset($storeMap['be_fr']),
+            ]
+        );
     }
 
     #[Test]
@@ -82,9 +91,11 @@ class StoreImportTest extends TestCase
             $this->beneluxGroups(),
             $this->beneluxStores()
         );
-        $initialWebsites = $this->eavInfo->fetchDirectWebsiteMap();
-        $initialGroups = $this->eavInfo->fetchGroupMap();
-        $initialStores = $this->eavInfo->fetchStoreMap();
+        $initial = [
+            'websites' => $this->eavInfo->fetchDirectWebsiteMap(),
+            'groups' => $this->eavInfo->fetchGroupMap(),
+            'stores' => $this->eavInfo->fetchStoreMap(),
+        ];
 
         $this->import->importStores(
             $this->beneluxWebsites(),
@@ -92,9 +103,14 @@ class StoreImportTest extends TestCase
             $this->beneluxStores()
         );
 
-        $this->assertSame($initialWebsites, $this->eavInfo->fetchDirectWebsiteMap());
-        $this->assertSame($initialGroups, $this->eavInfo->fetchGroupMap());
-        $this->assertSame($initialStores, $this->eavInfo->fetchStoreMap());
+        $this->assertEquals(
+            $initial,
+            [
+                'websites' => $this->eavInfo->fetchDirectWebsiteMap(),
+                'groups' => $this->eavInfo->fetchGroupMap(),
+                'stores' => $this->eavInfo->fetchStoreMap(),
+            ]
+        );
     }
 
     #[Test]
@@ -113,9 +129,15 @@ class StoreImportTest extends TestCase
         );
 
         $adminWebsite = $this->fetchWebsiteRow('admin');
-        $this->assertSame(0, (int)$adminWebsite['website_id']);
-        $this->assertSame('Admin', $adminWebsite['name']);
-        $this->assertSame(0, (int)$adminWebsite['is_default']);
+
+        $this->assertEquals(
+            ['website_id' => 0, 'name' => 'Admin', 'is_default' => 0],
+            [
+                'website_id' => (int)$adminWebsite['website_id'],
+                'name' => $adminWebsite['name'],
+                'is_default' => (int)$adminWebsite['is_default'],
+            ]
+        );
     }
 
     #[Test]
@@ -127,9 +149,14 @@ class StoreImportTest extends TestCase
 
         $this->import->importStores($websites, $this->beneluxGroups(), $this->beneluxStores());
 
-        $this->assertSame(1, (int)$this->fetchWebsiteRow('nl_shop')['is_default']);
-        $this->assertSame(0, (int)$this->fetchWebsiteRow('be_shop')['is_default']);
-        $this->assertSame(1, $this->countDefaultWebsites());
+        $this->assertEquals(
+            ['nl_shop' => 1, 'be_shop' => 0, 'default_count' => 1],
+            [
+                'nl_shop' => (int)$this->fetchWebsiteRow('nl_shop')['is_default'],
+                'be_shop' => (int)$this->fetchWebsiteRow('be_shop')['is_default'],
+                'default_count' => $this->countDefaultWebsites(),
+            ]
+        );
     }
 
     #[Test]
@@ -148,14 +175,24 @@ class StoreImportTest extends TestCase
         $groupMap = $this->eavInfo->fetchGroupMap();
         $storeMap = $this->eavInfo->fetchStoreMap();
 
-        $this->assertSame($groupMap['nl_shop_store'], (int)$this->fetchWebsiteRow('nl_shop')['default_group_id']);
-        $this->assertSame($groupMap['be_shop_store'], (int)$this->fetchWebsiteRow('be_shop')['default_group_id']);
-        $this->assertSame($storeMap['nl'], (int)$this->fetchGroupRow('nl_shop_store')['default_store_id']);
-        $this->assertSame($storeMap['be_nl'], (int)$this->fetchGroupRow('be_shop_store')['default_store_id']);
+        $this->assertEquals(
+            [
+                'nl_default_group' => $groupMap['nl_shop_store'],
+                'be_default_group' => $groupMap['be_shop_store'],
+                'nl_default_store' => $storeMap['nl'],
+                'be_default_store' => $storeMap['be_nl'],
+            ],
+            [
+                'nl_default_group' => (int)$this->fetchWebsiteRow('nl_shop')['default_group_id'],
+                'be_default_group' => (int)$this->fetchWebsiteRow('be_shop')['default_group_id'],
+                'nl_default_store' => (int)$this->fetchGroupRow('nl_shop_store')['default_store_id'],
+                'be_default_store' => (int)$this->fetchGroupRow('be_shop_store')['default_store_id'],
+            ]
+        );
     }
 
     #[Test]
-    public function provisionsSalesSequenceTablesAndMetadataForImportedStores(): void
+    public function provisionsSalesSequenceTablesForImportedStores(): void
     {
         $this->import->importStores(
             $this->beneluxWebsites(),
@@ -163,39 +200,61 @@ class StoreImportTest extends TestCase
             $this->beneluxStores()
         );
 
-        $storeMap = $this->eavInfo->fetchStoreMap();
-        $nlStoreId = $storeMap['nl'];
-
+        $nlStoreId = $this->eavInfo->fetchStoreMap()['nl'];
         $this->eavInfo->resetTableCache();
-        foreach (['order', 'invoice', 'creditmemo', 'shipment'] as $entityType) {
-            $tableName = sprintf('sequence_%s_%d', $entityType, $nlStoreId);
-            $this->assertTrue($this->eavInfo->hasTable($tableName), "Expected {$tableName} to exist");
+
+        $entityTypes = ['order', 'invoice', 'creditmemo', 'shipment'];
+        $existing = [];
+        foreach ($entityTypes as $entityType) {
+            $existing[$entityType] = $this->eavInfo->hasTable(sprintf('sequence_%s_%d', $entityType, $nlStoreId));
         }
 
-        $metaSelect = $this->sql->select(['meta' => 'sales_sequence_meta'])
-            ->columns(['entity_type', 'sequence_table'])
-            ->join(
-                ['profile' => 'sales_sequence_profile'],
-                'profile.meta_id = meta.meta_id',
-                ['start_value', 'is_active']
-            )
-            ->where(['meta.store_id' => $nlStoreId])
-            ->order('meta.entity_type ASC');
-        $metaRows = array_values(iterator_to_array($this->sql->prepareStatementForSqlObject($metaSelect)->execute()));
-        $this->assertCount(4, $metaRows);
-        $this->assertSame(1, (int)$metaRows[0]['is_active']);
+        $this->assertEquals(
+            ['order' => true, 'invoice' => true, 'creditmemo' => true, 'shipment' => true],
+            $existing
+        );
+    }
 
-        // Re-importing must be idempotent without duplicate sequence metadata
+    #[Test]
+    public function provisionsSalesSequenceMetadataIdempotently(): void
+    {
         $this->import->importStores(
             $this->beneluxWebsites(),
             $this->beneluxGroups(),
             $this->beneluxStores()
         );
-        $metaAfterSelect = $this->sql->select('sales_sequence_meta')
-            ->columns(['meta_id'])
-            ->where(['store_id' => $nlStoreId]);
-        $metaRowsAfter = iterator_to_array($this->sql->prepareStatementForSqlObject($metaAfterSelect)->execute());
-        $this->assertCount(4, $metaRowsAfter);
+        $this->import->importStores(
+            $this->beneluxWebsites(),
+            $this->beneluxGroups(),
+            $this->beneluxStores()
+        );
+
+        $nlStoreId = $this->eavInfo->fetchStoreMap()['nl'];
+        $metaSelect = $this->sql->select(['meta' => 'sales_sequence_meta'])
+            ->columns(['entity_type'])
+            ->join(
+                ['profile' => 'sales_sequence_profile'],
+                'profile.meta_id = meta.meta_id',
+                ['is_active']
+            )
+            ->where(['meta.store_id' => $nlStoreId])
+            ->order('meta.entity_type ASC');
+
+        $this->assertEquals(
+            [
+                ['entity_type' => 'creditmemo', 'is_active' => 1],
+                ['entity_type' => 'invoice', 'is_active' => 1],
+                ['entity_type' => 'order', 'is_active' => 1],
+                ['entity_type' => 'shipment', 'is_active' => 1],
+            ],
+            array_map(
+                static fn (array $row): array => [
+                    'entity_type' => (string)$row['entity_type'],
+                    'is_active' => (int)$row['is_active'],
+                ],
+                array_values(iterator_to_array($this->sql->prepareStatementForSqlObject($metaSelect)->execute()))
+            )
+        );
     }
 
     #[Test]
@@ -215,7 +274,8 @@ class StoreImportTest extends TestCase
             ])
             ->order('code ASC');
         $rows = array_values(iterator_to_array($this->sql->prepareStatementForSqlObject($channelSelect)->execute()));
-        $this->assertSame(
+
+        $this->assertEquals(
             [
                 ['code' => 'be_shop', 'stock_id' => 1],
                 ['code' => 'nl_shop', 'stock_id' => 1],
@@ -252,9 +312,14 @@ class StoreImportTest extends TestCase
             []
         );
 
-        $this->assertSame(1, (int)$this->fetchWebsiteRow($existingDefaultCode)['is_default']);
-        $this->assertSame(0, (int)$this->fetchWebsiteRow('eu_delta')['is_default']);
-        $this->assertSame(1, $this->countDefaultWebsites());
+        $this->assertEquals(
+            ['existing_default' => 1, 'eu_delta' => 0, 'default_count' => 1],
+            [
+                'existing_default' => (int)$this->fetchWebsiteRow($existingDefaultCode)['is_default'],
+                'eu_delta' => (int)$this->fetchWebsiteRow('eu_delta')['is_default'],
+                'default_count' => $this->countDefaultWebsites(),
+            ]
+        );
     }
 
     /**

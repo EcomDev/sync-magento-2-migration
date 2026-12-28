@@ -52,18 +52,20 @@ class StoreExportTest extends TestCase
     {
         $this->export->exportWebsites();
 
-        $websites = iterator_to_array($this->csvFactory->createReader('store_website.csv'));
-
-        $this->assertNotContains('admin', array_column($websites, 'code'));
-        $this->assertContains(
-            [
-                'code' => 'de_shop',
-                'name' => 'Germany Shop',
-                'sort_order' => '15',
-                'default_group_code' => 'de_group',
-                'is_default' => '0',
-            ],
-            $websites
+        $this->assertThat(
+            iterator_to_array($this->csvFactory->createReader('store_website.csv')),
+            $this->logicalAnd(
+                $this->containsEqual([
+                    'code' => 'de_shop',
+                    'name' => 'Germany Shop',
+                    'sort_order' => '15',
+                    'default_group_code' => 'de_group',
+                    'is_default' => '0',
+                ]),
+                $this->callback(
+                    static fn (array $rows): bool => !in_array('admin', array_column($rows, 'code'), true)
+                )
+            )
         );
     }
 
@@ -72,17 +74,15 @@ class StoreExportTest extends TestCase
     {
         $this->export->exportGroups();
 
-        $groups = iterator_to_array($this->csvFactory->createReader('store_group.csv'));
-
-        $this->assertContains(
-            [
+        $this->assertThat(
+            iterator_to_array($this->csvFactory->createReader('store_group.csv')),
+            $this->containsEqual([
                 'code' => 'de_group',
                 'website_code' => 'de_shop',
                 'name' => 'Germany Store',
                 'root_category_id' => '2',
                 'default_store_code' => 'de',
-            ],
-            $groups
+            ])
         );
     }
 
@@ -91,19 +91,21 @@ class StoreExportTest extends TestCase
     {
         $this->export->exportStores();
 
-        $stores = iterator_to_array($this->csvFactory->createReader('store.csv'));
-
-        $this->assertNotContains('admin', array_column($stores, 'code'));
-        $this->assertContains(
-            [
-                'code' => 'de',
-                'website_code' => 'de_shop',
-                'group_code' => 'de_group',
-                'name' => 'Deutsch',
-                'sort_order' => '10',
-                'is_active' => '1',
-            ],
-            $stores
+        $this->assertThat(
+            iterator_to_array($this->csvFactory->createReader('store.csv')),
+            $this->logicalAnd(
+                $this->containsEqual([
+                    'code' => 'de',
+                    'website_code' => 'de_shop',
+                    'group_code' => 'de_group',
+                    'name' => 'Deutsch',
+                    'sort_order' => '10',
+                    'is_active' => '1',
+                ]),
+                $this->callback(
+                    static fn (array $rows): bool => !in_array('admin', array_column($rows, 'code'), true)
+                )
+            )
         );
     }
 }
