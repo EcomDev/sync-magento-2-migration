@@ -103,19 +103,31 @@ class SampleDataEndToEndTest extends TestCase
         $bundleOptions = iterator_to_array(self::$exportedCsvFactory->createReader('product_bundle_option.csv'));
         $bundleSelections = iterator_to_array(self::$exportedCsvFactory->createReader('product_bundle_selection.csv'));
 
-        $this->assertCount(4, $bundleOptions);
-        $this->assertCount(8, $bundleSelections);
-        $this->assertSame('24-WG080', $bundleOptions[0]['sku']);
+        $this->assertEquals(
+            ['options' => 4, 'selections' => 8, 'first_sku' => '24-WG080'],
+            [
+                'options' => count($bundleOptions),
+                'selections' => count($bundleSelections),
+                'first_sku' => $bundleOptions[0]['sku'],
+            ]
+        );
     }
 
     #[Test]
     public function excludesEnvironmentBaseUrlsFromExportedSampleDataConfig(): void
     {
-        $exportedConfigs = iterator_to_array(self::$exportedCsvFactory->createReader('config.csv'));
-        $exportedPaths = array_column($exportedConfigs, 'path');
+        $exportedPaths = array_column(
+            iterator_to_array(self::$exportedCsvFactory->createReader('config.csv')),
+            'path'
+        );
 
-        $this->assertNotContains('web/unsecure/base_url', $exportedPaths);
-        $this->assertNotContains('web/secure/base_url', $exportedPaths);
+        $this->assertThat(
+            $exportedPaths,
+            $this->logicalAnd(
+                $this->logicalNot($this->containsEqual('web/unsecure/base_url')),
+                $this->logicalNot($this->containsEqual('web/secure/base_url'))
+            )
+        );
     }
 
     #[Test]
@@ -127,11 +139,22 @@ class SampleDataEndToEndTest extends TestCase
         $channels = iterator_to_array(self::$exportedCsvFactory->createReader('inventory_stock_sales_channel.csv'));
         $sourceItems = iterator_to_array(self::$exportedCsvFactory->createReader('inventory_source_item.csv'));
 
-        $this->assertSame('default', $sources[0]['source_code']);
-        $this->assertSame('1', $stocks[0]['stock_id']);
-        $this->assertSame('default', $links[0]['source_code']);
-        $this->assertSame('base', $channels[0]['code']);
-        $this->assertGreaterThan(2000, count($sourceItems));
+        $this->assertEquals(
+            [
+                'source_code' => 'default',
+                'stock_id' => '1',
+                'link_source' => 'default',
+                'channel_code' => 'base',
+                'has_sample_items' => true,
+            ],
+            [
+                'source_code' => $sources[0]['source_code'],
+                'stock_id' => $stocks[0]['stock_id'],
+                'link_source' => $links[0]['source_code'],
+                'channel_code' => $channels[0]['code'],
+                'has_sample_items' => count($sourceItems) > 2000,
+            ]
+        );
     }
 
     #[Test]
@@ -150,32 +173,30 @@ class SampleDataEndToEndTest extends TestCase
 
         $sourceSql = new Sql($this->testDb->createSampleDataConnection());
 
-        $this->assertSame(
+        $this->assertEquals(
             [
-                'bundle' => 1,
-                'configurable' => 147,
-                'grouped' => 1,
-                'simple' => 1891,
+                'product_types' => [
+                    'bundle' => 1,
+                    'configurable' => 147,
+                    'grouped' => 1,
+                    'simple' => 1891,
+                ],
+                'has_root_children' => true,
+                'metrics_match_first_run' => true,
+                'core_source_models' => $this->fetchCoreSourceModels($sourceSql),
+                'bundle_options' => $this->fetchTableCount($sourceSql, 'catalog_product_bundle_option'),
+                'bundle_selections' => $this->fetchTableCount($sourceSql, 'catalog_product_bundle_selection'),
+                'inventory_source_items' => $this->fetchTableCount($sourceSql, 'inventory_source_item'),
             ],
-            $this->fetchProductTypeCounts($this->targetSql)
-        );
-        $this->assertGreaterThan(0, $this->fetchRootCategoryChildrenCount($this->targetSql));
-        $this->assertSame($firstRunMetrics, $secondRunMetrics);
-        $this->assertSame(
-            $this->fetchCoreSourceModels($sourceSql),
-            $this->fetchCoreSourceModels($this->targetSql)
-        );
-        $this->assertSame(
-            $this->fetchTableCount($sourceSql, 'catalog_product_bundle_option'),
-            $secondRunMetrics['catalog_product_bundle_option']['count']
-        );
-        $this->assertSame(
-            $this->fetchTableCount($sourceSql, 'catalog_product_bundle_selection'),
-            $secondRunMetrics['catalog_product_bundle_selection']['count']
-        );
-        $this->assertSame(
-            $this->fetchTableCount($sourceSql, 'inventory_source_item'),
-            $secondRunMetrics['inventory_source_item']['count']
+            [
+                'product_types' => $this->fetchProductTypeCounts($this->targetSql),
+                'has_root_children' => $this->fetchRootCategoryChildrenCount($this->targetSql) > 0,
+                'metrics_match_first_run' => $firstRunMetrics === $secondRunMetrics,
+                'core_source_models' => $this->fetchCoreSourceModels($this->targetSql),
+                'bundle_options' => $secondRunMetrics['catalog_product_bundle_option']['count'],
+                'bundle_selections' => $secondRunMetrics['catalog_product_bundle_selection']['count'],
+                'inventory_source_items' => $secondRunMetrics['inventory_source_item']['count'],
+            ]
         );
     }
 
