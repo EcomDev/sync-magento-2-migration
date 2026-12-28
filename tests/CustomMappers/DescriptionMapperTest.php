@@ -21,7 +21,7 @@ class DescriptionMapperTest extends TestCase
     }
 
     #[Test]
-    public function replacesPStrongWithH2()
+    public function replacesPStrongWithH2(): void
     {
         $this->assertEquals(
             [
@@ -42,7 +42,7 @@ class DescriptionMapperTest extends TestCase
     }
 
     #[Test]
-    public function replacesH4withH3()
+    public function replacesH4withH3(): void
     {
         $this->assertEquals(
             [
@@ -57,7 +57,7 @@ class DescriptionMapperTest extends TestCase
     }
 
     #[Test]
-    public function replacesPBwithH2()
+    public function replacesPBwithH2(): void
     {
         $this->assertEquals(
             [

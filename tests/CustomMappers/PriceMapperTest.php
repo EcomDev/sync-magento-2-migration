@@ -21,7 +21,7 @@ class PriceMapperTest extends TestCase
     }
 
     #[Test]
-    public function whenNoStoreConversionIsProvidedDataReturnedWithoutSpecialPrice()
+    public function whenNoStoreConversionIsProvidedDataReturnedWithoutSpecialPrice(): void
     {
         $this->assertEquals(
             [
@@ -48,7 +48,7 @@ class PriceMapperTest extends TestCase
     }
 
     #[Test]
-    public function whenStoreConversionRateIsProvidedPriceAndSpecialPriceGetsConverted()
+    public function whenStoreConversionRateIsProvidedPriceAndSpecialPriceGetsConverted(): void
     {
         $this->priceMapper = $this->priceMapper->withStore('us', 1)
             ->withStore('eu', 0.83)

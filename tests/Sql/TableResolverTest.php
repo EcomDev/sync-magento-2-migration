@@ -30,11 +30,9 @@ class TableResolverTest extends TestCase
         'multi_source_table',
     ];
 
-    /** @var TableResolverFactory */
-    private $resolverFactory;
+    private TableResolverFactory $resolverFactory;
 
-    /** @var Sql */
-    private $sql;
+    private Sql $sql;
 
     private TestDb $testDb;
 
@@ -56,7 +54,7 @@ class TableResolverTest extends TestCase
     }
     
     #[Test]
-    public function resolvesExistingValue()
+    public function resolvesExistingValue(): void
     {
         $resolver = $this->resolverFactory->createSingleValueResolver('some_table', 'other', 'id');
 
@@ -76,7 +74,7 @@ class TableResolverTest extends TestCase
     }
 
     #[Test]
-    public function resolvesNumericValues()
+    public function resolvesNumericValues(): void
     {
         $resolver = $this->resolverFactory->createSingleValueResolver('table_with_numeric_text', 'numeric_text', 'id');
 
@@ -96,7 +94,7 @@ class TableResolverTest extends TestCase
     }
 
     #[Test]
-    public function doesNotBreakAfterResolve()
+    public function doesNotBreakAfterResolve(): void
     {
         $resolver = $this->resolverFactory->createSingleValueResolver('some_table', 'other', 'id');
 
@@ -110,7 +108,7 @@ class TableResolverTest extends TestCase
     }
 
     #[Test]
-    public function reusesUnresolvedYetValues()
+    public function reusesUnresolvedYetValues(): void
     {
         $resolver = $this->resolverFactory->createSingleValueResolver('some_table', 'other', 'id');
 
@@ -118,7 +116,7 @@ class TableResolverTest extends TestCase
     }
     
     #[Test]
-    public function unresolvedValuesResultInException()
+    public function unresolvedValuesResultInException(): void
     {
         $resolver = $this->resolverFactory->createSingleValueResolver('some_table', 'other', 'id');
 
@@ -133,7 +131,7 @@ class TableResolverTest extends TestCase
     }
     
     #[Test]
-    public function insertOnDuplicateSupportsResolverAndSkipsItemsThatAreUnResolvable()
+    public function insertOnDuplicateSupportsResolverAndSkipsItemsThatAreUnResolvable(): void
     {
         $resolver = $this->resolverFactory->createSingleValueResolver('some_table', 'other', 'id');
 
@@ -164,7 +162,7 @@ class TableResolverTest extends TestCase
     }
 
     #[Test]
-    public function insertOnDuplicateWorksWellWithMutlipleValuesResoves()
+    public function insertOnDuplicateWorksWellWithMutlipleValuesResoves(): void
     {
         $resolver = $this->resolverFactory->createSingleValueResolver('some_table', 'other', 'id');
 
@@ -207,7 +205,7 @@ class TableResolverTest extends TestCase
     }
 
     #[Test]
-    public function allowsToInsertMultiTableReferenceForResolver()
+    public function allowsToInsertMultiTableReferenceForResolver(): void
     {
         $simpleResolver = $this->resolverFactory->createSingleValueResolver(
             'some_table', 'other', 'id'
@@ -257,7 +255,7 @@ class TableResolverTest extends TestCase
     }
 
     #[Test]
-    public function multiTableResolverDoesNotBreakAfterOriginalOneIsLost()
+    public function multiTableResolverDoesNotBreakAfterOriginalOneIsLost(): void
     {
         $simpleResolver = $this->resolverFactory->createSingleValueResolver(
             'some_table',
@@ -282,7 +280,7 @@ class TableResolverTest extends TestCase
     }
 
     #[Test]
-    public function allowsToCreateAutoincrementedSingleTableResolver()
+    public function allowsToCreateAutoincrementedSingleTableResolver(): void
     {
         $resolver = $this->resolverFactory->createSingleValueResolver(
             'some_table',
@@ -347,7 +345,7 @@ class TableResolverTest extends TestCase
     }
 
     #[Test]
-    public function allowsToSpecifyFiltersForSingleValueResolver()
+    public function allowsToSpecifyFiltersForSingleValueResolver(): void
     {
         $resolver = $this->resolverFactory
             ->createSingleValueResolver(
@@ -371,7 +369,7 @@ class TableResolverTest extends TestCase
 
 
     #[Test]
-    public function insertOnDuplicateAllowsToCreateFormattedFieldValues()
+    public function insertOnDuplicateAllowsToCreateFormattedFieldValues(): void
     {
         $resolver = $this->resolverFactory->createSingleValueResolver('some_table', 'other', 'id');
 
@@ -569,7 +567,7 @@ class TableResolverTest extends TestCase
         }
     }
 
-    public function fetchTableData(string $tableName)
+    public function fetchTableData(string $tableName): array
     {
         return iterator_to_array($this->sql->prepareStatementForSqlObject($this->sql->select($tableName)->order('id asc'))->execute());
     }

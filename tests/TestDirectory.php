@@ -11,11 +11,8 @@ namespace EcomDev\MagentoMigration;
 
 class TestDirectory
 {
-    private $path;
-
-    public function __construct(string $path)
+    public function __construct(private readonly string $path)
     {
-        $this->path = $path;
     }
 
     public static function create(): self
@@ -26,7 +23,7 @@ class TestDirectory
         return new self($directory);
     }
 
-    public function copyFrom(string $path)
+    public function copyFrom(string $path): void
     {
         foreach ($this->createDirectoryIterator($path, \RecursiveIteratorIterator::SELF_FIRST) as $item) {
             $relativePath = substr($item->getPathname(), strlen($path) + 1);

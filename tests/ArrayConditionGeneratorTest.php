@@ -15,7 +15,7 @@ use PHPUnit\Framework\TestCase;
 class ArrayConditionGeneratorTest extends TestCase
 {
     #[Test]
-    public function returnsEmptyGeneratorWhenNoConditionsProvided()
+    public function returnsEmptyGeneratorWhenNoConditionsProvided(): void
     {
         $this->assertEquals(
             [],
@@ -24,7 +24,7 @@ class ArrayConditionGeneratorTest extends TestCase
     }
 
     #[Test]
-    public function returnsProvidedConditions()
+    public function returnsProvidedConditions(): void
     {
         $conditionFactory = new SelectConditionFactory();
 

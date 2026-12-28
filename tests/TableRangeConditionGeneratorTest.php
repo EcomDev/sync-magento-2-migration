@@ -21,21 +21,17 @@ use Laminas\Db\Sql\Sql;
 
 class TableRangeConditionGeneratorTest extends TestCase
 {
-    private const RANGED_TABLES = [
+    private const array RANGED_TABLES = [
         'sample_ranged_table_10k' => 10001,
         'sample_ranged_table_5k' => 5123,
         'sample_ranged_table_2k' => 2000,
     ];
 
-    /** @var Adapter */
-    private static $testDb;
+    private static ?Adapter $testDb = null;
 
-    /** @var TableRangeConditionGeneratorFactory */
-    private $factory;
-    /**
-     * @var SelectConditionFactory
-     */
-    private $conditionFactory;
+    private TableRangeConditionGeneratorFactory $factory;
+
+    private SelectConditionFactory $conditionFactory;
 
     public static function setUpBeforeClass(): void
     {
@@ -84,7 +80,7 @@ class TableRangeConditionGeneratorTest extends TestCase
     }
 
     #[Test]
-    public function generatesConditions2KTable()
+    public function generatesConditions2KTable(): void
     {
         $generator = $this->factory->createForTable('sample_ranged_table_2k', 'entity_id');
 
@@ -95,7 +91,7 @@ class TableRangeConditionGeneratorTest extends TestCase
     }
 
     #[Test]
-    public function generatesConditionsFor5KTable()
+    public function generatesConditionsFor5KTable(): void
     {
         $generator = $this->factory->createForTable('sample_ranged_table_5k', 'entity_id');
 
@@ -110,7 +106,7 @@ class TableRangeConditionGeneratorTest extends TestCase
     }
 
     #[Test]
-    public function generatesConditionsFor10KTable()
+    public function generatesConditionsFor10KTable(): void
     {
         $generator = $this->factory->createForTable('sample_ranged_table_10k', 'entity_id');
 

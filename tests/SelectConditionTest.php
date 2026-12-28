@@ -16,8 +16,7 @@ use Laminas\Db\Sql\Where;
 
 class SelectConditionTest extends TestCase
 {
-    /** @var SelectConditionFactory */
-    private $factory;
+    private SelectConditionFactory $factory;
 
     protected function setUp(): void
     {
@@ -25,7 +24,7 @@ class SelectConditionTest extends TestCase
     }
 
     #[Test]
-    public function appliesImpossibleConditionWhenEmptyListOfValuesProvided()
+    public function appliesImpossibleConditionWhenEmptyListOfValuesProvided(): void
     {
         $condition = $this->factory->in([]);
 
@@ -41,7 +40,7 @@ class SelectConditionTest extends TestCase
     }
     
     #[Test]
-    public function appliesListOfValuesAsInConditionOnWhereInstance()
+    public function appliesListOfValuesAsInConditionOnWhereInstance(): void
     {
         $condition = $this->factory->in([1, 2, 3]);
 
@@ -60,7 +59,7 @@ class SelectConditionTest extends TestCase
     #[TestWith([1, 1000])]
     #[TestWith([1000, 2000])]
     #[TestWith([400, 1567])]
-    public function appliesRangeConditionIntoWhere(int $startRange, int $endRange)
+    public function appliesRangeConditionIntoWhere(int $startRange, int $endRange): void
     {
         $condition = $this->factory->range($startRange, $endRange);
 

@@ -16,21 +16,15 @@ use PHPUnit\Framework\TestCase;
 class CategoryImportTest extends TestCase
 {
 
-    /** @var CategoryImport */
-    private $import;
+    private CategoryImport $import;
 
-    /** @var TestDb */
-    private $testDb;
+    private TestDb $testDb;
 
-    /** @var Adapter */
-    private $connection;
+    private Adapter $connection;
 
     private Sql $sql;
 
-    /**
-     * @var CategoryInfo
-     */
-    private $categoryInfo;
+    private CategoryInfo $categoryInfo;
 
     protected function setUp(): void
     {
@@ -64,7 +58,7 @@ class CategoryImportTest extends TestCase
     }
 
     #[Test]
-    public function importsBaseCategoriesIntoMainRoot()
+    public function importsBaseCategoriesIntoMainRoot(): void
     {
         $this->import->importCategories([
             [
@@ -95,7 +89,7 @@ class CategoryImportTest extends TestCase
     }
 
     #[Test]
-    public function importsCategoryTrees()
+    public function importsCategoryTrees(): void
     {
         $this->import->importCategories([
             [
@@ -156,7 +150,7 @@ class CategoryImportTest extends TestCase
     }
 
     #[Test]
-    public function updatesExistingCategories()
+    public function updatesExistingCategories(): void
     {
         $this->import->importCategories([
             [
@@ -200,7 +194,7 @@ class CategoryImportTest extends TestCase
     }
 
     #[Test]
-    public function importsCategoryAttributesForDefaultStore()
+    public function importsCategoryAttributesForDefaultStore(): void
     {
         $this->import->importCategories([
             [
@@ -241,7 +235,7 @@ class CategoryImportTest extends TestCase
     }
 
     #[Test]
-    public function importsCategoryAttributesForCountrySpecificStores()
+    public function importsCategoryAttributesForCountrySpecificStores(): void
     {
         $this->import->importCategories([
             [
@@ -273,7 +267,7 @@ class CategoryImportTest extends TestCase
     }
 
     #[Test]
-    public function ignoresNonExistingStores()
+    public function ignoresNonExistingStores(): void
     {
         $this->import->importCategories([
             [
@@ -299,7 +293,7 @@ class CategoryImportTest extends TestCase
     }
 
     #[Test]
-    public function ignoresNonExistingAttributes()
+    public function ignoresNonExistingAttributes(): void
     {
         $this->import->importCategories([
             [
@@ -325,7 +319,7 @@ class CategoryImportTest extends TestCase
     }
 
     #[Test]
-    public function ignoresNonExistingCategories()
+    public function ignoresNonExistingCategories(): void
     {
         $this->import->importCategories([
             [
@@ -352,7 +346,7 @@ class CategoryImportTest extends TestCase
 
 
     #[Test]
-    public function marksAllNewlyImportedCategoriesAsActive()
+    public function marksAllNewlyImportedCategoriesAsActive(): void
     {
         $this->import->importCategories([
             [

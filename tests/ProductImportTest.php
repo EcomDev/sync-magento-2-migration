@@ -15,27 +15,19 @@ use PHPUnit\Framework\TestCase;
 
 class ProductImportTest extends TestCase
 {
-    /** @var ProductImport */
-    private $import;
+    private ProductImport $import;
 
-    /** @var TestDb */
-    private $testDb;
+    private TestDb $testDb;
 
-    /** @var Adapter */
-    private $connection;
+    private Adapter $connection;
 
     private Sql $sql;
 
-    /**
-     * @var ProductInfo
-     */
-    private $productInfo;
+    private ProductInfo $productInfo;
 
-    /** @var EavMetadataImport */
-    private $eavMetadataImport;
+    private EavMetadataImport $eavMetadataImport;
 
-    /** @var TableRangeConditionGeneratorFactory */
-    private $conditionFactory;
+    private TableRangeConditionGeneratorFactory $conditionFactory;
 
     protected function setUp(): void
     {
@@ -68,7 +60,7 @@ class ProductImportTest extends TestCase
     }
 
     #[Test]
-    public function importsBasicProductData()
+    public function importsBasicProductData(): void
     {
         $this->import->importProducts([
             [
@@ -112,7 +104,7 @@ class ProductImportTest extends TestCase
     }
 
     #[Test]
-    public function updatesBasicProducts()
+    public function updatesBasicProducts(): void
     {
         $this->import->importProducts([
             [
@@ -174,7 +166,7 @@ class ProductImportTest extends TestCase
     }
 
     #[Test]
-    public function importsProductsWithCustomAttributeSets()
+    public function importsProductsWithCustomAttributeSets(): void
     {
         $this->eavMetadataImport->importAttributeSets(
             [
@@ -226,7 +218,7 @@ class ProductImportTest extends TestCase
     }
 
     #[Test]
-    public function ignoresProductsWithInvalidAttributeSet()
+    public function ignoresProductsWithInvalidAttributeSet(): void
     {
         $this->import->importProducts(
             [
@@ -262,7 +254,7 @@ class ProductImportTest extends TestCase
     }
 
     #[Test]
-    public function importsProductAttributeValuesIntoDefaultStore()
+    public function importsProductAttributeValuesIntoDefaultStore(): void
     {
         $this->eavMetadataImport->importAttributeOptions([
             ['attribute' => 'color', 'option' => 'Red', 'position' => '1'],
@@ -320,7 +312,7 @@ class ProductImportTest extends TestCase
     }
 
     #[Test]
-    public function setsEmptyNonTextValuesIntoNullForAttributes()
+    public function setsEmptyNonTextValuesIntoNullForAttributes(): void
     {
         $this->eavMetadataImport->importAttributeOptions([
             ['attribute' => 'color', 'option' => 'Red', 'position' => '1'],
@@ -364,7 +356,7 @@ class ProductImportTest extends TestCase
     }
 
     #[Test]
-    public function updatesProductAttributeValuesIntoCountryStore()
+    public function updatesProductAttributeValuesIntoCountryStore(): void
     {
         $this->import->importProducts(
             [
@@ -409,7 +401,7 @@ class ProductImportTest extends TestCase
     }
 
     #[Test]
-    public function importsProductAttributeValuesIntoCountryStore()
+    public function importsProductAttributeValuesIntoCountryStore(): void
     {
 
         $this->import->importProducts(
@@ -458,7 +450,7 @@ class ProductImportTest extends TestCase
     }
 
     #[Test]
-    public function importsProductWebsiteRelation()
+    public function importsProductWebsiteRelation(): void
     {
         $this->import->importProducts(
             [
@@ -492,7 +484,7 @@ class ProductImportTest extends TestCase
     }
 
     #[Test]
-    public function importsProductMultiSelectAttributes()
+    public function importsProductMultiSelectAttributes(): void
     {
         $this->eavMetadataImport->importAttributes([[
             'name' => 'Color',
@@ -565,7 +557,7 @@ class ProductImportTest extends TestCase
     }
 
     #[Test]
-    public function configurableProductImportIgnoresPriceAttributes()
+    public function configurableProductImportIgnoresPriceAttributes(): void
     {
         $this->import->importProducts(
             [
@@ -610,7 +602,7 @@ class ProductImportTest extends TestCase
 
 
     #[Test]
-    public function importsProductCategoryRelation()
+    public function importsProductCategoryRelation(): void
     {
         $categoryImport = CategoryImport::createFromAdapter(
             $this->testDb->createMagentoTwoConnection(),
@@ -659,7 +651,7 @@ class ProductImportTest extends TestCase
     }
 
     #[Test]
-    public function importsStockItems()
+    public function importsStockItems(): void
     {
         $this->import->importProducts(
             [
@@ -696,7 +688,7 @@ class ProductImportTest extends TestCase
     }
 
     #[Test]
-    public function importBaseImageRecords()
+    public function importBaseImageRecords(): void
     {
         $this->import->importProducts(
             [
@@ -738,7 +730,7 @@ class ProductImportTest extends TestCase
     }
 
     #[Test]
-    public function importFullImageRecordsWithStoreData()
+    public function importFullImageRecordsWithStoreData(): void
     {
         $this->import->importProducts(
             [
@@ -787,7 +779,7 @@ class ProductImportTest extends TestCase
     }
 
     #[Test]
-    public function importsProductUrls()
+    public function importsProductUrls(): void
     {
         $this->import->importProducts(
             [
@@ -828,7 +820,7 @@ class ProductImportTest extends TestCase
     }
 
     #[Test]
-    public function importsConfigurableProductAttributes()
+    public function importsConfigurableProductAttributes(): void
     {
         $this->import->importProducts(
             [
@@ -887,7 +879,7 @@ class ProductImportTest extends TestCase
     }
 
     #[Test]
-    public function importsConfigurableProductRelations()
+    public function importsConfigurableProductRelations(): void
     {
         $this->import->importProducts(
             [

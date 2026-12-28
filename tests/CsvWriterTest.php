@@ -14,11 +14,9 @@ use PHPUnit\Framework\TestCase;
 
 class CsvWriterTest extends TestCase
 {
-    /** @var CsvFactory */
-    private $factory;
+    private CsvFactory $factory;
 
-    /** @var TestDirectory */
-    private $testDirectory;
+    private TestDirectory $testDirectory;
 
     protected function setUp(): void
     {
@@ -27,7 +25,7 @@ class CsvWriterTest extends TestCase
     }
 
     #[Test]
-    public function writesDataIntoCsvFileBasedOnHeaderSpecification()
+    public function writesDataIntoCsvFileBasedOnHeaderSpecification(): void
     {
         $writer = $this->factory->createWriter('file_with_data.csv', ['name', 'status', 'value']);
         $writer->write(['name' => 'Foo', 'value' => 'bar', 'status' => 0, 'other' => 'stuff']);
@@ -39,7 +37,7 @@ class CsvWriterTest extends TestCase
     }
 
     #[Test]
-    public function filtersOutputBasedOnSkipFilters()
+    public function filtersOutputBasedOnSkipFilters(): void
     {
         $writer = $this->factory
             ->withSkip('file_with_data.csv', ['value' => ['bar2'], 'status' => [1]])
@@ -68,7 +66,7 @@ class CsvWriterTest extends TestCase
     }
 
     #[Test]
-    public function allowsToSpecifyIncludeRulesForColumns()
+    public function allowsToSpecifyIncludeRulesForColumns(): void
     {
         $writer = $this->factory
             ->withSkip('file_with_data.csv', ['!value' => ['bar2']])
@@ -94,7 +92,7 @@ class CsvWriterTest extends TestCase
     }
 
     #[Test]
-    public function mapsValuesInOutput()
+    public function mapsValuesInOutput(): void
     {
         $writer = $this->factory
             ->withMap('file_with_data.csv', 'name', ['Foo2' => 'Foo2222'])

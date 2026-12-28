@@ -13,11 +13,9 @@ use PHPUnit\Framework\TestCase;
 
 class CsvFactoryTest extends TestCase
 {
-    /** @var TestDirectory */
-    private $testDirectory;
+    private TestDirectory $testDirectory;
 
-    /** @var CsvFactory */
-    private $factory;
+    private CsvFactory $factory;
 
     protected function setUp(): void
     {
@@ -26,7 +24,7 @@ class CsvFactoryTest extends TestCase
     }
 
     #[Test]
-    public function createsWriterWithNewLineAndCommaSeparatedContent()
+    public function createsWriterWithNewLineAndCommaSeparatedContent(): void
     {
         $writer = $this->factory->createWriter('file1.csv', ['one', 'two', 'three']);
         $writer->write(['one' => 'value1', 'two' => 'value2', 'three' => 'value3']);
@@ -38,7 +36,7 @@ class CsvFactoryTest extends TestCase
     }
 
     #[Test]
-    public function outputsCsvFileWithMultiLineValues()
+    public function outputsCsvFileWithMultiLineValues(): void
     {
         $writer = $this->factory->createWriter('file1.csv', ['one', 'two', 'three']);
         $writer->write(['one' => 'value1', 'two' => "value2\nnewline\nanother one", 'three' => 'value3']);
@@ -53,7 +51,7 @@ another one",value3' . PHP_EOL
     }
 
     #[Test]
-    public function enclosesEscapedCharsInOutput()
+    public function enclosesEscapedCharsInOutput(): void
     {
         $writer = $this->factory->createWriter('file1.csv', ['one', 'two', 'three']);
         $writer->write(['one' => 'value1', 'two' => "value2\\\"\nnewline\nanother one", 'three' => 'value3']);
@@ -68,7 +66,7 @@ another one",value3' . PHP_EOL
     }
 
     #[Test]
-    public function readsEscpaedCharOutput()
+    public function readsEscpaedCharOutput(): void
     {
         file_put_contents(
             $this->testDirectory->resolvePath('file2.csv'),
@@ -88,7 +86,7 @@ another one",value3' . PHP_EOL
 
 
     #[Test]
-    public function createsReadCsvInstance()
+    public function createsReadCsvInstance(): void
     {
         file_put_contents(
             $this->testDirectory->resolvePath('file2.csv'),
@@ -109,7 +107,7 @@ another one",value3' . PHP_EOL
     }
 
     #[Test]
-    public function readsEmptyFileWhenFileDoesNotExists()
+    public function readsEmptyFileWhenFileDoesNotExists(): void
     {
         $this->assertEquals(
             [],

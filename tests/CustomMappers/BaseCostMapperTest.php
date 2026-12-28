@@ -21,7 +21,7 @@ class BaseCostMapperTest extends TestCase
     }
 
     #[Test]
-    public function filtersOutBaseCostWhenCurrencyAttributeIsMissingCurrency()
+    public function filtersOutBaseCostWhenCurrencyAttributeIsMissingCurrency(): void
     {
         $this->assertEquals(
             [
@@ -47,7 +47,7 @@ class BaseCostMapperTest extends TestCase
     }
 
     #[Test]
-    public function putsBaseCostIntoCostInAdminAndDefaultStore()
+    public function putsBaseCostIntoCostInAdminAndDefaultStore(): void
     {
         $this->baseCostMapper = $this->baseCostMapper->withDefaultStore('us');
 
@@ -79,7 +79,7 @@ class BaseCostMapperTest extends TestCase
     }
 
     #[Test]
-    public function createsConvertedValueForTargetStoreFromBaseCost()
+    public function createsConvertedValueForTargetStoreFromBaseCost(): void
     {
         $this->baseCostMapper = $this->baseCostMapper->withStore('uk', 0.77)
             ->withStore('eu', 0.83)
@@ -114,7 +114,7 @@ class BaseCostMapperTest extends TestCase
     }
 
     #[Test]
-    public function convertsBaseCostUsingCurrencyMap()
+    public function convertsBaseCostUsingCurrencyMap(): void
     {
         $this->baseCostMapper = $this->baseCostMapper->withCurrencyConversion('GBP', 1.23)
             ->withCurrencyConversion('EUR', 1.17)
@@ -160,7 +160,7 @@ class BaseCostMapperTest extends TestCase
     }
 
     #[Test]
-    public function waitsForCompleteBaseCurrencyEvenWhenItIsApartInTheDataSet()
+    public function waitsForCompleteBaseCurrencyEvenWhenItIsApartInTheDataSet(): void
     {
         $this->baseCostMapper = $this->baseCostMapper->withCurrencyConversion('GBP', 1.23)
             ->withCurrencyConversion('EUR', 1.17)

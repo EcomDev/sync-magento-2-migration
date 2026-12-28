@@ -14,8 +14,7 @@ use PHPUnit\Framework\TestCase;
 
 class MergedRowMapperTest extends TestCase
 {
-    /** @var MergedRowMapper */
-    private $mergedMapper;
+    private MergedRowMapper $mergedMapper;
 
     protected function setUp(): void
     {
@@ -23,7 +22,7 @@ class MergedRowMapperTest extends TestCase
     }
 
     #[Test]
-    public function returnsDataStructureAsNoMergedDataProvided()
+    public function returnsDataStructureAsNoMergedDataProvided(): void
     {
         $this->assertEquals(
             [
@@ -40,7 +39,7 @@ class MergedRowMapperTest extends TestCase
     }
 
     #[Test]
-    public function appendsMergedStructureAppliedStructure()
+    public function appendsMergedStructureAppliedStructure(): void
     {
         $this->assertEquals(
             [
@@ -62,7 +61,7 @@ class MergedRowMapperTest extends TestCase
     }
 
     #[Test]
-    public function mergesAllAppendedRowsStructuresToAppliedStructure()
+    public function mergesAllAppendedRowsStructuresToAppliedStructure(): void
     {
         $this->assertEquals(
             [

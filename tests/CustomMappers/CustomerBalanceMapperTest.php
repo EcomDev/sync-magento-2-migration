@@ -24,7 +24,7 @@ class CustomerBalanceMapperTest extends TestCase
 
 
     #[Test]
-    public function withoutMergingConfigurationReturnsDataAsIs()
+    public function withoutMergingConfigurationReturnsDataAsIs(): void
     {
         $this->assertEquals(
             [
@@ -124,7 +124,7 @@ class CustomerBalanceMapperTest extends TestCase
     }
 
     #[Test]
-    public function mergesWebsiteIntoTargetOne()
+    public function mergesWebsiteIntoTargetOne(): void
     {
         $this->assertEquals(
             [
@@ -213,7 +213,7 @@ class CustomerBalanceMapperTest extends TestCase
     }
 
     #[Test]
-    public function convertsValuesForSpecifiedStoreRates()
+    public function convertsValuesForSpecifiedStoreRates(): void
     {
         $this->assertEquals(
             [

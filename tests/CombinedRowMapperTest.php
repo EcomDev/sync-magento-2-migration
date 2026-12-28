@@ -14,8 +14,7 @@ use PHPUnit\Framework\TestCase;
 
 class CombinedRowMapperTest extends TestCase
 {
-    /** @var CombinedRowMapper */
-    private $rowMapper;
+    private CombinedRowMapper $rowMapper;
 
     protected function setUp(): void
     {
@@ -23,7 +22,7 @@ class CombinedRowMapperTest extends TestCase
     }
 
     #[Test]
-    public function passesAsIsNoMappersProvided()
+    public function passesAsIsNoMappersProvided(): void
     {
         $this->assertEquals(
             [
@@ -40,7 +39,7 @@ class CombinedRowMapperTest extends TestCase
     }
 
     #[Test]
-    public function pipesRowMappersTogether()
+    public function pipesRowMappersTogether(): void
     {
         $rowMapper = $this->rowMapper
             ->pipe((new MergedRowMapper())->withCsvFile(__DIR__ . '/fixture/file1.csv'))
