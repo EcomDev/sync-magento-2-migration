@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace EcomDev\MagentoMigration;
 
+use EcomDev\MagentoMigration\Attribute\CategoryResolverRegistryFactory;
 use EcomDev\MagentoMigration\Sql\DropTableIfExists;
 use Laminas\Db\Metadata\MetadataInterface;
 use Laminas\Db\Sql\Combine;
@@ -47,13 +48,22 @@ class CategoryInfo
      */
     private $metadata;
 
-    public function __construct(MagentoEavInfo $eavInfo, Sql $sql, MetadataInterface $metadata, array $activeFilterStores, array $storeMap)
-    {
+    private readonly CategoryResolverRegistryFactory $resolverRegistryFactory;
+
+    public function __construct(
+        MagentoEavInfo $eavInfo,
+        Sql $sql,
+        MetadataInterface $metadata,
+        array $activeFilterStores,
+        array $storeMap,
+        ?CategoryResolverRegistryFactory $resolverRegistryFactory = null
+    ) {
         $this->eavInfo = $eavInfo;
         $this->sql = $sql;
         $this->activeFilterStores = $activeFilterStores;
         $this->storeMap = $storeMap;
         $this->metadata = $metadata;
+        $this->resolverRegistryFactory = $resolverRegistryFactory ?? new CategoryResolverRegistryFactory($eavInfo, $sql);
     }
 
     public function fetchCategoryTree()
@@ -239,6 +249,10 @@ class CategoryInfo
 
     public function fetchCategoryData(array $attributeCodes): iterable
     {
+        if (!$attributeCodes) {
+            return;
+        }
+
         $categoryIds = [];
 
         foreach ($this->sql->prepareStatementForSqlObject($this->createExportableCategorySelect())->execute() as $row) {
@@ -248,15 +262,14 @@ class CategoryInfo
         $storeIds = array_intersect_key($this->eavInfo->fetchStoreMap(), $this->storeMap);
         $storeIds[''] = 0;
         $storeMap = array_flip($storeIds);
-        $attributeIds = $this->eavInfo->fetchAttributeIds('catalog_category', $attributeCodes);
-        if (!$categoryIds || !$attributeIds) {
+        $attributes = $this->eavInfo->fetchCategoryAttributes($attributeCodes);
+        if (!$categoryIds || !$attributes) {
             return;
         }
 
+        $attributeIds = array_column($attributes, 'id', 'code');
         $attributeCodeMap = array_flip($attributeIds);
-        $cmsBlockIdToIdentifier = in_array('landing_page', $attributeCodes, true)
-            ? $this->fetchCmsBlockIdToIdentifierMap()
-            : [];
+        $resolverRegistry = $this->resolverRegistryFactory->create($attributes);
 
         $tables = array_intersect([
             'catalog_category_entity_varchar',
@@ -280,10 +293,11 @@ class CategoryInfo
         foreach ($this->sql->prepareStatementForSqlObject(
             (new Combine())->union($selects, Select::QUANTIFIER_ALL)
         )->execute() as $row) {
-            $attributeCode = $attributeCodeMap[$row['attribute_id']];
+            $attributeCode = (string)$attributeCodeMap[$row['attribute_id']];
             $value = $row['value'];
-            if ($attributeCode === 'landing_page' && $value !== null) {
-                $value = $cmsBlockIdToIdentifier[$value] ?? $value;
+            $valueResolver = $resolverRegistry->forAttribute($attributeCode);
+            if ($valueResolver !== null && $value !== null && $value !== '') {
+                $value = $valueResolver->resolveLabel($value, (int)$row['store_id']);
             }
 
             yield [
@@ -294,21 +308,5 @@ class CategoryInfo
             ];
         }
 
-    }
-
-    /**
-     * @return array<int, string>
-     */
-    private function fetchCmsBlockIdToIdentifierMap(): array
-    {
-        $select = $this->sql->select('cms_block')
-            ->columns(['block_id', 'identifier']);
-
-        $map = [];
-        foreach ($this->sql->prepareStatementForSqlObject($select)->execute() as $row) {
-            $map[(int)$row['block_id']] = (string)$row['identifier'];
-        }
-
-        return $map;
     }
 }

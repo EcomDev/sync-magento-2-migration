@@ -8,6 +8,9 @@ declare(strict_types=1);
 
 namespace EcomDev\MagentoMigration;
 
+use EcomDev\MagentoMigration\Attribute\CategoryResolverRegistryFactory;
+use EcomDev\MagentoMigration\Log\Logger;
+use EcomDev\MagentoMigration\Log\NullLogger;
 use EcomDev\MagentoMigration\Sql\InsertOnDuplicate;
 use Laminas\Db\Adapter\Adapter;
 use Laminas\Db\Metadata\MetadataInterface;
@@ -26,23 +29,32 @@ class CategoryImport
 {
     private ?string $mappingTable = null;
 
-    private const ROOT_PATH = [1, 2];
+    private const array ROOT_PATH = [1, 2];
+
+    private readonly CategoryResolverRegistryFactory $resolverRegistryFactory;
 
     public function __construct(
         private readonly MagentoEavInfo $info,
         private readonly Sql $sql,
         private readonly Sql $readSql,
-        private readonly MetadataInterface $metadata
+        private readonly MetadataInterface $metadata,
+        ?CategoryResolverRegistryFactory $resolverRegistryFactory = null,
+        private readonly Logger $logger = new NullLogger()
     ) {
+        $this->resolverRegistryFactory = $resolverRegistryFactory ?? new CategoryResolverRegistryFactory($info, $sql);
     }
 
-    public static function createFromAdapter(Adapter $adapter, Adapter $readAdapter)
-    {
+    public static function createFromAdapter(
+        Adapter $adapter,
+        Adapter $readAdapter,
+        Logger $logger = new NullLogger()
+    ): self {
         return new self(
             MagentoEavInfo::createFromAdapter($adapter),
             new Sql($adapter),
             new Sql($readAdapter),
-            Factory::createSourceFromAdapter($adapter)
+            Factory::createSourceFromAdapter($adapter),
+            logger: $logger
         );
     }
 
@@ -124,11 +136,11 @@ class CategoryImport
     public function importCategoryAttributes(iterable $categoryAttributes)
     {
         $types = ['int', 'varchar', 'decimal', 'datetime', 'text'];
-        $attributeInfo = $this->fetchImportableCategoryAttributes($types);
+        $attributeInfo = $this->info->fetchCategoryAttributes();
 
         $categoryMap = $this->resolveExternalCategoryIds();
         $storeMap = $this->info->fetchStoreMap();
-        $cmsBlockLookup = $this->fetchCmsBlockLookup();
+        $resolverRegistry = $this->resolverRegistryFactory->create($attributeInfo);
 
         /** @var InsertOnDuplicate[] $attributeInserts */
         $attributeInserts = [];
@@ -140,6 +152,7 @@ class CategoryImport
         foreach ($categoryAttributes as $row) {
             if (($row['store'] && !isset($storeMap[$row['store']]))
                 || !isset($attributeInfo[$row['attribute']])
+                || !isset($attributeInserts[$attributeInfo[$row['attribute']]['type']])
                 || !isset($categoryMap[$row['id']])) {
                 continue;
             }
@@ -147,12 +160,20 @@ class CategoryImport
             $attribute = $attributeInfo[$row['attribute']];
             $storeId = $row['store'] ? $storeMap[$row['store']] : 0;
             $value = $row['value'];
+            $valueResolver = $resolverRegistry->forAttribute($row['attribute']);
 
-            if ($row['attribute'] === 'landing_page') {
-                $value = $value === '' ? null : $value;
-                if ($value !== null && !is_numeric($value)) {
-                    $value = $this->resolveCmsBlockId((string)$value, $storeId, $cmsBlockLookup);
+            if ($valueResolver !== null) {
+                if ($value === '' || $value === null) {
+                    $value = null;
+                } else {
+                    $value = $valueResolver->resolveId((string)$value, $storeId);
                     if ($value === null) {
+                        $this->logger->warning(sprintf(
+                            'Skipping category "%s" attribute "%s": unresolvable value "%s"',
+                            $row['id'],
+                            $row['attribute'],
+                            $row['value']
+                        ));
                         continue;
                     }
                 }
@@ -318,30 +339,6 @@ class CategoryImport
         );
     }
 
-    /**
-     *
-     * @return array
-     */
-    private function fetchImportableCategoryAttributes(array $types): array
-    {
-        $attributeInfoSelect = $this->sql->select('eav_attribute')
-            ->columns(['id' => 'attribute_id', 'code' => 'attribute_code', 'type' => 'backend_type'])
-            ->where(
-                function (Where $where) use ($types) {
-                    $where->equalTo('entity_type_id', $this->info->fetchEntityTypes()['catalog_category']);
-                    $where->in('backend_type', $types);
-                }
-            )
-        ;
-
-        $attributeInfo = [];
-        foreach ($this->sql->prepareStatementForSqlObject($attributeInfoSelect)->execute() as $attribute) {
-            $attributeInfo[$attribute['code']] = $attribute;
-        }
-
-        return $attributeInfo;
-    }
-
     private function generateUrlRewrites(): void
     {
         $stores = $this->info->fetchStoreMap();
@@ -429,41 +426,6 @@ class CategoryImport
         if ($currentRow) {
             yield $currentRow;
         }
-    }
-
-    /**
-     * @return array<string, array<int, int>>
-     */
-    private function fetchCmsBlockLookup(): array
-    {
-        $select = $this->sql->select(['block' => 'cms_block'])
-            ->columns(['block_id', 'identifier'])
-            ->join(
-                ['block_store' => 'cms_block_store'],
-                'block_store.block_id = block.block_id',
-                ['store_id']
-            )
-            ->order(['block.block_id ASC', 'block_store.store_id ASC']);
-
-        $lookup = [];
-        foreach ($this->sql->prepareStatementForSqlObject($select)->execute() as $row) {
-            $lookup[(string)$row['identifier']][(int)$row['store_id']] ??= (int)$row['block_id'];
-        }
-
-        return $lookup;
-    }
-
-    /**
-     * @param array<string, array<int, int>> $cmsBlockLookup
-     */
-    private function resolveCmsBlockId(string $identifier, int $storeId, array $cmsBlockLookup): ?int
-    {
-        $storeBlocks = $cmsBlockLookup[$identifier] ?? null;
-        if ($storeBlocks === null) {
-            return null;
-        }
-
-        return $storeBlocks[$storeId] ?? $storeBlocks[0] ?? current($storeBlocks);
     }
 
     private function generateUrlKey($name)

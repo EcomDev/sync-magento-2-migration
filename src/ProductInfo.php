@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace EcomDev\MagentoMigration;
 
+use EcomDev\MagentoMigration\Attribute\ProductResolverRegistryFactory;
 use EcomDev\MagentoMigration\Product\ProductBundleInfo;
 use EcomDev\MagentoMigration\Product\ProductCustomOptionInfo;
 use EcomDev\MagentoMigration\Product\ProductDownloadableInfo;
@@ -23,6 +24,7 @@ use Laminas\Db\Sql\Where;
 class ProductInfo implements Feed
 {
     private readonly CatalogLookup $lookup;
+    private readonly ProductResolverRegistryFactory $resolverRegistryFactory;
     private readonly ProductLinkInfo $linkInfo;
     private readonly ProductBundleInfo $bundleInfo;
     private readonly ProductCustomOptionInfo $customOptionInfo;
@@ -43,9 +45,11 @@ class ProductInfo implements Feed
         ?ProductLinkInfo $linkInfo = null,
         ?ProductBundleInfo $bundleInfo = null,
         ?ProductCustomOptionInfo $customOptionInfo = null,
-        ?ProductDownloadableInfo $downloadableInfo = null
+        ?ProductDownloadableInfo $downloadableInfo = null,
+        ?ProductResolverRegistryFactory $resolverRegistryFactory = null
     ) {
         $this->lookup = $lookup ?? new CatalogLookup($eavInfo, $sql);
+        $this->resolverRegistryFactory = $resolverRegistryFactory ?? new ProductResolverRegistryFactory($eavInfo, $this->lookup);
         $this->linkInfo = $linkInfo ?? new ProductLinkInfo($sql);
         $this->bundleInfo = $bundleInfo ?? new ProductBundleInfo($eavInfo, $sql, $storeMap);
         $this->customOptionInfo = $customOptionInfo ?? new ProductCustomOptionInfo($eavInfo, $sql, $storeMap);
@@ -76,32 +80,6 @@ class ProductInfo implements Feed
             'product_attributes',
             $this->generateProductAttributeData($conditionGenerator)
         );
-    }
-
-    private function resolveOptionId(array $optionMap, array $row): mixed
-    {
-        if (!isset($optionMap[$row['attribute_id']])) {
-            return $row['value'];
-        }
-
-        $resolver = $this->resolveOptionByIdClosure($optionMap[$row['attribute_id']]);
-
-        if (!$row['is_multiple']) {
-            return $resolver($row['value']);
-        }
-
-        return implode(
-            ',',
-            array_filter(
-                array_map($resolver, explode(',', $row['value'])),
-                static fn (mixed $value): bool => $value !== ''
-            )
-        );
-    }
-
-    private function resolveOptionByIdClosure(array $options): \Closure
-    {
-        return static fn (mixed $optionId): mixed => $options[$optionId] ?? '';
     }
 
     public function fetchProductWebsite(SelectConditionGenerator $conditionGenerator): iterable
@@ -354,30 +332,15 @@ class ProductInfo implements Feed
 
         $attributes += $this->eavInfo->fetchProductAttributes();
 
-        $attributeCodes = array_keys($attributes);
         foreach ($this->ignoredAttributes as $attribute) {
             unset($attributes[$attribute]);
         }
 
-        $attributeIds = $this->eavInfo->fetchAttributeIds('catalog_product', $attributeCodes);
+        $attributeIds = $this->eavInfo->fetchAttributeIds('catalog_product', array_keys($attributes));
         $storeMap = array_flip(array_intersect_key($this->eavInfo->fetchStoreMap(), $this->storeMap));
-        $productTaxClassIdToName = $this->lookup->fetchTaxClassNameById('PRODUCT');
-
-        $select = $this->sql->select(['option' => 'eav_attribute_option'])
-            ->columns(['id' => 'option_id', 'attribute_id'])
-            ->join(['name' => 'eav_attribute_option_value'], 'name.option_id = option.option_id', ['value'])
-            ->where(static function (Where $where) use ($attributeIds): void {
-                $where->equalTo('name.store_id', 0);
-                $where->in('option.attribute_id', array_values($attributeIds));
-            });
-
-        $optionMap = [];
-        foreach ($this->sql->prepareStatementForSqlObject($select)->execute() as $row) {
-            $optionMap[$row['attribute_id']][$row['id']] = $row['value'];
-        }
+        $resolverRegistry = $this->resolverRegistryFactory->create($attributes);
 
         $attributeByTable = [];
-        $isMultiple = [];
         foreach ($attributes as $code => $info) {
             if (!isset($attributeIds[$code])) {
                 continue;
@@ -385,9 +348,6 @@ class ProductInfo implements Feed
             $tableName = 'catalog_product_entity_' . $info['type'];
             $attributeByTable[$tableName][] = $attributeIds[$code];
         }
-
-        $isMultiple['catalog_product_entity_varchar'] = new Expression('(attribute.value REGEXP ?)', '^[0-9]+,');
-        $isMultiple['catalog_product_entity_text'] = new Expression('(attribute.value REGEXP ?)', '^[0-9]+,');
 
         $attributeCodeToId = array_flip($attributeIds);
         foreach ($conditionGenerator->conditions() as $condition) {
@@ -397,7 +357,6 @@ class ProductInfo implements Feed
                         'attribute_id' => new Expression('?', 'entity_id'),
                         'store_id' => new Literal('0'),
                         'value' => new Expression('LPAD(entity_id, ?, ?)', [10, '0']),
-                        'is_multiple' => new Literal('0'),
                         'sku',
                     ])
                     ->where(static function (Where $where) use ($condition): void {
@@ -411,7 +370,6 @@ class ProductInfo implements Feed
                         'attribute_id',
                         'store_id',
                         'value',
-                        'is_multiple' => $isMultiple[$table] ?? new Literal('0'),
                     ])
                     ->join(['product' => 'catalog_product_entity'], 'product.entity_id = attribute.entity_id', ['sku'])
                     ->where(static function (Where $where) use ($condition, $tableAttributes, $storeMap): void {
@@ -430,10 +388,11 @@ class ProductInfo implements Feed
                     continue;
                 }
 
-                $attributeCode = $attributeCodeToId[$row['attribute_id']] ?? $row['attribute_id'];
-                $value = $this->resolveOptionId($optionMap, $row);
-                if ($attributeCode === 'tax_class_id' && $value !== null) {
-                    $value = $productTaxClassIdToName[$value] ?? $value;
+                $attributeCode = (string)($attributeCodeToId[$row['attribute_id']] ?? $row['attribute_id']);
+                $value = $row['value'];
+                $valueResolver = $resolverRegistry->forAttribute($attributeCode);
+                if ($valueResolver !== null && $value !== null && $value !== '') {
+                    $value = $valueResolver->resolveLabel($value, (int)$row['store_id']);
                 }
 
                 yield [

@@ -8,6 +8,9 @@ declare(strict_types=1);
 
 namespace EcomDev\MagentoMigration;
 
+use EcomDev\MagentoMigration\Attribute\ProductResolverRegistryFactory;
+use EcomDev\MagentoMigration\Log\Logger;
+use EcomDev\MagentoMigration\Log\NullLogger;
 use EcomDev\MagentoMigration\Product\ProductBundleImport;
 use EcomDev\MagentoMigration\Product\ProductCustomOptionImport;
 use EcomDev\MagentoMigration\Product\ProductDownloadableImport;
@@ -33,6 +36,7 @@ class ProductImport
     private const array COMPOSITE_PRODUCT_TYPES = ['configurable', 'bundle', 'grouped'];
 
     private readonly CatalogLookup $lookup;
+    private readonly ProductResolverRegistryFactory $resolverRegistryFactory;
     private readonly ProductLinkImport $linkImport;
     private readonly ProductBundleImport $bundleImport;
     private readonly ProductCustomOptionImport $customOptionImport;
@@ -46,16 +50,19 @@ class ProductImport
         ?ProductLinkImport $linkImport = null,
         ?ProductBundleImport $bundleImport = null,
         ?ProductCustomOptionImport $customOptionImport = null,
-        ?ProductDownloadableImport $downloadableImport = null
+        ?ProductDownloadableImport $downloadableImport = null,
+        ?ProductResolverRegistryFactory $resolverRegistryFactory = null,
+        private readonly Logger $logger = new NullLogger()
     ) {
         $this->lookup = $lookup ?? new CatalogLookup($info, $sql);
+        $this->resolverRegistryFactory = $resolverRegistryFactory ?? new ProductResolverRegistryFactory($info, $this->lookup);
         $this->linkImport = $linkImport ?? new ProductLinkImport($sql, $resolverFactory);
         $this->bundleImport = $bundleImport ?? new ProductBundleImport($info, $sql, $resolverFactory, $this->lookup);
         $this->customOptionImport = $customOptionImport ?? new ProductCustomOptionImport($info, $sql, $resolverFactory);
         $this->downloadableImport = $downloadableImport ?? new ProductDownloadableImport($info, $sql, $resolverFactory, $this->lookup);
     }
 
-    public static function createFromAdapter(Adapter $adapter): self
+    public static function createFromAdapter(Adapter $adapter, Logger $logger = new NullLogger()): self
     {
         $info = MagentoEavInfo::createFromAdapter($adapter);
         $sql = new Sql($adapter);
@@ -66,7 +73,8 @@ class ProductImport
             $info,
             $sql,
             $resolverFactory,
-            $lookup
+            $lookup,
+            logger: $logger
         );
     }
 
@@ -131,13 +139,8 @@ class ProductImport
 
             $types = ['varchar', 'int', 'decimal', 'text', 'datetime'];
 
-            $options = $this->info->fetchAttributeOptions('catalog_product', array_keys($attributes));
             $storeMap = $this->info->fetchStoreMap();
-            $productTaxClassMap = $this->lookup->fetchTaxClassMap('PRODUCT');
-
-            foreach ($options as $attribute => $attributeOptions) {
-                $options[$attribute] = array_flip($attributeOptions);
-            }
+            $resolverRegistry = $this->resolverRegistryFactory->create($attributes);
 
             $productResolver = $this->resolverFactory->createSingleValueResolver(
                 'catalog_product_entity',
@@ -166,15 +169,21 @@ class ProductImport
                     continue;
                 }
 
-                $attributeOptions = $options[$row['attribute']] ?? [];
-                $value = $attributeOptions ? $this->resolveOption($row['value'], $attributeOptions) : $row['value'];
-                if ($row['attribute'] === 'tax_class_id' && $value !== '' && !is_numeric((string)$value)) {
-                    $resolvedTaxClassId = $productTaxClassMap[strtolower((string)$value)] ?? null;
-                    if ($resolvedTaxClassId === null) {
+                $value = $row['value'];
+                $valueResolver = $resolverRegistry->forAttribute($row['attribute']);
+                if ($valueResolver !== null && $value !== '' && $value !== null) {
+                    $value = $valueResolver->resolveId((string)$value, $storeId);
+                    if ($value === null) {
+                        $this->logger->warning(sprintf(
+                            'Skipping product "%s" attribute "%s": unresolvable value "%s"',
+                            $row['sku'],
+                            $row['attribute'],
+                            $row['value']
+                        ));
                         continue;
                     }
-                    $value = (string)$resolvedTaxClassId;
                 }
+
                 $typeInserts[$type] = $typeInserts[$type]
                     ->withRow(
                         $productResolver->unresolved($row['sku']),
@@ -261,17 +270,6 @@ class ProductImport
                 )->execute();
             }
         });
-    }
-
-    private function resolveOption(mixed $value, array $attributeOptions): mixed
-    {
-        if (!isset($attributeOptions[$value]) && str_contains((string)$value, ',')) {
-            return implode(',', array_filter(array_map(function ($part) use ($attributeOptions) {
-                return $this->resolveOption($part, $attributeOptions);
-            }, explode(',', (string)$value))));
-        }
-
-        return $attributeOptions[$value] ?? '';
     }
 
     public function importProductWebsite(iterable $productWebsite): void

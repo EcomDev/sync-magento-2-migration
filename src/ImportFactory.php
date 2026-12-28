@@ -43,9 +43,21 @@ class ImportFactory
             ),
             new TaxImport($eavInfo, $sql, $resolverFactory, $lookup),
             new EavMetadataImport($sql, $eavInfo),
-            new CategoryImport($eavInfo, $sql, $readSql, MetadataFactory::createSourceFromAdapter($adapter)),
+            new CategoryImport(
+                $eavInfo,
+                $sql,
+                $readSql,
+                MetadataFactory::createSourceFromAdapter($adapter),
+                logger: $logger
+            ),
             new CmsImport($eavInfo, $sql, $resolverFactory, $lookup),
-            new ProductImport($eavInfo, $sql, $resolverFactory, $lookup),
+            new ProductImport(
+                $eavInfo,
+                $sql,
+                $resolverFactory,
+                $lookup,
+                logger: $logger
+            ),
             new InventoryImport($eavInfo, $sql),
             new CustomerImport($sql, $eavInfo, $resolverFactory)
         );
