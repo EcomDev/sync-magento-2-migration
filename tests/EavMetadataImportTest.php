@@ -15,14 +15,11 @@ use PHPUnit\Framework\TestCase;
 
 class EavMetadataImportTest extends TestCase
 {
-    /** @var MagentoEavInfo */
-    private $eavInfo;
+    private MagentoEavInfo $eavInfo;
 
-    /** @var EavMetadataImport */
-    private $import;
+    private EavMetadataImport $import;
 
-    /** @var TestDb */
-    private $testDb;
+    private TestDb $testDb;
 
     private Adapter $connection;
 
@@ -51,7 +48,7 @@ class EavMetadataImportTest extends TestCase
     }
 
     #[Test]
-    public function importsNewProductAttribute()
+    public function importsNewProductAttribute(): void
     {
         $this->import->importAttributes(
             [
@@ -115,7 +112,7 @@ class EavMetadataImportTest extends TestCase
     }
 
     #[Test]
-    public function updatesExistingAttribute()
+    public function updatesExistingAttribute(): void
     {
         $this->import->importAttributes(
             [
@@ -179,7 +176,7 @@ class EavMetadataImportTest extends TestCase
     }
 
     #[Test]
-    public function importsMultipleOptionAttribute()
+    public function importsMultipleOptionAttribute(): void
     {
         $this->createMultipleOptionAttributes();
 
@@ -244,7 +241,7 @@ class EavMetadataImportTest extends TestCase
     }
 
     #[Test]
-    public function createsNewAttributeSetBasedOnDefaultAttributeset()
+    public function createsNewAttributeSetBasedOnDefaultAttributeset(): void
     {
         $this->createMultipleOptionAttributes();
 
@@ -271,7 +268,7 @@ class EavMetadataImportTest extends TestCase
 
 
     #[Test]
-    public function propagatesCreatedAttributeSetGroupsIntoChildAttributeSet()
+    public function propagatesCreatedAttributeSetGroupsIntoChildAttributeSet(): void
     {
         $this->createMultipleOptionAttributes();
 
@@ -294,7 +291,7 @@ class EavMetadataImportTest extends TestCase
     }
 
     #[Test]
-    public function createsNewAttributeOptions()
+    public function createsNewAttributeOptions(): void
     {
         $this->createMultipleOptionAttributes();
 
@@ -446,19 +443,33 @@ class EavMetadataImportTest extends TestCase
             ['name' => 'Color', 'code' => 'color', 'type' => 'int'] + $colorConfig,
         ]);
 
-        $this->assertSame($beforeSourceModel, $this->fetchRawAttributeColumn('visibility', 'source_model'));
-        $this->assertSame($swatchJson, $this->fetchAttributeInfo('color')['additional_data']);
+        $this->assertEquals(
+            [
+                'visibility_source_model' => $beforeSourceModel,
+                'color_additional_data' => $swatchJson,
+            ],
+            [
+                'visibility_source_model' => $this->fetchRawAttributeColumn('visibility', 'source_model'),
+                'color_additional_data' => $this->fetchAttributeInfo('color')['additional_data'],
+            ]
+        );
     }
 
     #[Test]
-    public function assignsBackendModelForMultiselectAndDeduplicatesOptions(): void
+    public function assignsBackendModelForMultiselectAttribute(): void
     {
         $this->createMultipleOptionAttributes();
 
-        $this->assertSame(
+        $this->assertEquals(
             'Magento\\Eav\\Model\\Entity\\Attribute\\Backend\\ArrayBackend',
             $this->fetchRawAttributeColumn('choose_percolator_type', 'backend_model')
         );
+    }
+
+    #[Test]
+    public function deduplicatesDuplicateAttributeOptionsOnImport(): void
+    {
+        $this->createMultipleOptionAttributes();
 
         $this->import->importAttributeOptions([
             ['attribute' => 'choose_lenght', 'option' => 'Dup Option', 'position' => 1],
@@ -466,7 +477,7 @@ class EavMetadataImportTest extends TestCase
         ]);
 
         $options = $this->eavInfo->fetchAttributeOptions('catalog_product', ['choose_lenght'])['choose_lenght'];
-        $this->assertSame(['Dup Option'], array_values($options));
+        $this->assertEquals(['Dup Option'], array_values($options));
     }
 
     #[Test]

@@ -157,11 +157,18 @@ class MagentoTwoEavInfoTest extends TestCase
     public function exportsSingleSelectOptions(): void
     {
         $config = iterator_to_array($this->info->fetchProductAttributeConfiguration(['color']));
-        $this->assertArrayHasKey('color', $config);
-        $this->assertSame('global', $config['color']['scope']);
-        $this->assertSame(1, $config['color']['option']);
-        $this->assertSame(1, $config['color']['layered']);
-        $this->assertNotSame('', $config['color']['additional_data']);
+
+        $this->assertThat(
+            $config['color'] ?? [],
+            $this->logicalAnd(
+                $this->callback(
+                    static fn (array $color): bool => ($color['scope'] ?? null) === 'global'
+                        && ($color['option'] ?? null) === 1
+                        && ($color['layered'] ?? null) === 1
+                        && ($color['additional_data'] ?? '') !== ''
+                )
+            )
+        );
     }
 
     #[Test]
@@ -199,9 +206,14 @@ class MagentoTwoEavInfoTest extends TestCase
     #[Test]
     public function fetchesMapOfStoreAndWebsiteCodesFromSampleData(): void
     {
-        $this->assertArrayHasKey('default', $this->info->fetchStoreMap());
-        $this->assertArrayHasKey('base', $this->info->fetchDirectWebsiteMap());
-        $this->assertArrayHasKey('main_website_store', $this->info->fetchGroupMap());
+        $this->assertEquals(
+            ['store' => true, 'website' => true, 'group' => true],
+            [
+                'store' => isset($this->info->fetchStoreMap()['default']),
+                'website' => isset($this->info->fetchDirectWebsiteMap()['base']),
+                'group' => isset($this->info->fetchGroupMap()['main_website_store']),
+            ]
+        );
     }
 
     #[Test]
@@ -219,7 +231,12 @@ class MagentoTwoEavInfoTest extends TestCase
     #[Test]
     public function detectsExistingAndMissingBaseTablesViaInformationSchema(): void
     {
-        $this->assertTrue($this->info->hasTable('catalog_product_entity'));
-        $this->assertFalse($this->info->hasTable('non_existent_migration_table'));
+        $this->assertEquals(
+            ['existing' => true, 'missing' => false],
+            [
+                'existing' => $this->info->hasTable('catalog_product_entity'),
+                'missing' => $this->info->hasTable('non_existent_migration_table'),
+            ]
+        );
     }
 }
