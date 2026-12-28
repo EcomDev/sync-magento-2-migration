@@ -20,9 +20,6 @@ class CombinedTableResolver implements IdResolver
     /** @var array<string, int> */
     private array $resolvedValues = [];
 
-    /** @var array<int, true> */
-    private array $allocatedIds = [];
-
     /** @var array<string, Identifier> */
     private array $foreignValues = [];
 
@@ -101,11 +98,6 @@ class CombinedTableResolver implements IdResolver
         $resolver = clone $this;
         $resolver->batchSize = max(1, $batchSize);
         return $resolver;
-    }
-
-    public function isAllocatedId(int $id): bool
-    {
-        return isset($this->allocatedIds[$id]);
     }
 
     /**
@@ -254,12 +246,9 @@ class CombinedTableResolver implements IdResolver
                     ] + $this->defaultValues;
                 }
 
-                $generatedId = (int)$this->sql->prepareStatementForSqlObject(
+                $this->resolvedValues[$combinedKey] = (int)$this->sql->prepareStatementForSqlObject(
                     $this->sql->insert($targetTable)->values($values)
                 )->execute()->getGeneratedValue();
-
-                $this->resolvedValues[$combinedKey] = $generatedId;
-                $this->allocatedIds[$generatedId] = true;
             }
         } finally {
             $connection->rollback();

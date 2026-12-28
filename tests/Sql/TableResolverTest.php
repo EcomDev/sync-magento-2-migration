@@ -427,7 +427,6 @@ class TableResolverTest extends TestCase
         ]);
 
         $this->assertSame(6, $multiResolver->resolve($identifier));
-        $this->assertTrue($multiResolver->isAllocatedId(6));
     }
 
     #[Test]

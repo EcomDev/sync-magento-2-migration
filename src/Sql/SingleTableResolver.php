@@ -20,9 +20,6 @@ class SingleTableResolver implements IdResolver
     /** @var array<string, int> */
     private array $resolvedValues = [];
 
-    /** @var array<int, true> */
-    private array $allocatedIds = [];
-
     /** @var array<string, mixed> */
     private array $defaultValues = [];
 
@@ -104,11 +101,6 @@ class SingleTableResolver implements IdResolver
         $resolver = clone $this;
         $resolver->filter = $filter;
         return $resolver;
-    }
-
-    public function isAllocatedId(int $id): bool
-    {
-        return isset($this->allocatedIds[$id]);
     }
 
     /**
@@ -194,11 +186,9 @@ class SingleTableResolver implements IdResolver
             if ($this->autoIncrementTable !== null) {
                 foreach ($missingKeys as $key) {
                     $insert = $this->sql->insert($this->autoIncrementTable)->values($this->defaultValues);
-                    $generatedId = (int)$this->sql->prepareStatementForSqlObject($insert)
+                    $this->resolvedValues[$key] = (int)$this->sql->prepareStatementForSqlObject($insert)
                         ->execute()
                         ->getGeneratedValue();
-                    $this->resolvedValues[$key] = $generatedId;
-                    $this->allocatedIds[$generatedId] = true;
                 }
 
                 return;
@@ -228,9 +218,7 @@ class SingleTableResolver implements IdResolver
 
                 foreach ($this->sql->prepareStatementForSqlObject($select)->execute() as $row) {
                     $matchedKey = $this->normalizeKey((string)$row[$this->sourceField]);
-                    $generatedId = (int)$row[$this->targetField];
-                    $this->resolvedValues[$matchedKey] = $generatedId;
-                    $this->allocatedIds[$generatedId] = true;
+                    $this->resolvedValues[$matchedKey] = (int)$row[$this->targetField];
                 }
             }
         } finally {
