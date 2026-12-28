@@ -26,35 +26,43 @@ Every CSV file is optional during import—missing files are skipped automatical
 - Docker (only required to run the Testcontainers integration test suite)
 
 ```bash
+composer require ecomdev/sync-magento-2-migration
+```
+
+Or run directly from a checkout:
+
+```bash
 composer install
 ```
 
 ## CLI Usage
 
+Composer exposes `vendor/bin/ecomdev-export` and `vendor/bin/ecomdev-import` (or run `./bin/ecomdev-export` / `./bin/ecomdev-import` from a local checkout; `bin/export.php` and `bin/import.php` remain supported as aliases).
+
 ### Export
 
 ```bash
 # Full export
-php bin/export.php -h 127.0.0.1 -u magento -p magento magento /path/to/export-dir
+vendor/bin/ecomdev-export -h 127.0.0.1 -u magento -p magento magento /path/to/export-dir
 
 # Export with JSON configuration (filtering, path mapping, custom mappers)
-php bin/export.php -h 127.0.0.1 -u magento -p magento -c configuration.json magento /path/to/export-dir
+vendor/bin/ecomdev-export -h 127.0.0.1 -u magento -p magento -c configuration.json magento /path/to/export-dir
 
 # Export a single stage
-php bin/export.php -h 127.0.0.1 -u magento -p magento --config-only magento /path/to/export-dir
+vendor/bin/ecomdev-export -h 127.0.0.1 -u magento -p magento --config-only magento /path/to/export-dir
 ```
 
 ### Import
 
 ```bash
 # Full import (runs all stages in dependency order)
-php bin/import.php -h 127.0.0.1 -u magento -p magento magento /path/to/csv-dir
+vendor/bin/ecomdev-import -h 127.0.0.1 -u magento -p magento magento /path/to/csv-dir
 
 # Import a single stage
-php bin/import.php -h 127.0.0.1 -u magento -p magento --products-data-only magento /path/to/csv-dir
+vendor/bin/ecomdev-import -h 127.0.0.1 -u magento -p magento --products-data-only magento /path/to/csv-dir
 ```
 
-### Stage Flags (both `bin/export.php` and `bin/import.php`)
+### Stage Flags (both `ecomdev-export` and `ecomdev-import`)
 
 Passing a `--*-only` flag executes only that stage:
 
@@ -78,7 +86,7 @@ Passing a `--*-only` flag executes only that stage:
 
 ## Configuration (`configuration.json`)
 
-Use `configuration.json` with `bin/export.php -c configuration.json` to filter config paths, map or skip CSV values, or attach custom row mappers:
+Use `configuration.json` with `ecomdev-export -c configuration.json` to filter config paths, map or skip CSV values, or attach custom row mappers:
 
 ```json
 {

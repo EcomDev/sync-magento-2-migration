@@ -4,11 +4,11 @@
  * See LICENSE for license details.
  */
 
-use EcomDev\MagentoMigration\ExportApplication;
-use League\CLImate\CLImate;
+declare(strict_types=1);
 
-require __DIR__ . '/../vendor/autoload.php';
+require $_composer_autoload_path ?? __DIR__ . '/../vendor/autoload.php';
 
 use EcomDev\MagentoMigration\ImportApplication;
+use League\CLImate\CLImate;
 
 ImportApplication::create()->run(new CLImate());

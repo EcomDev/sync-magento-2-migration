@@ -1,7 +1,7 @@
 {
     "name": "ecomdev/sync-magento-2-migration",
     "description": "Migration Application for Magento 2 / Mage-OS",
-    "type": "project",
+    "type": "library",
     "require": {
         "php": "^8.4",
         "laminas/laminas-db": "^2.15",
@@ -34,6 +34,10 @@
     "scripts": {
         "test": "paratest --display-all-issues --fail-on-all-issues"
     },
+    "bin": [
+        "bin/ecomdev-import",
+        "bin/ecomdev-export"
+    ],
     "minimum-stability": "dev",
     "prefer-stable": true,
     "config": {
