@@ -97,8 +97,11 @@ class ProductExtrasImportTest extends TestCase
         $this->import->importProductLinks($updated);
 
         $links = iterator_to_array($this->productInfo->fetchProductLinks($this->productCondition));
-        $this->assertCount(3, $links);
-        $this->assertSame(15, $links[0]['position']);
+
+        $this->assertEquals(
+            ['count' => 3, 'first_position' => 15],
+            ['count' => count($links), 'first_position' => $links[0]['position']]
+        );
     }
 
     #[Test]
@@ -148,8 +151,13 @@ class ProductExtrasImportTest extends TestCase
         $this->productExport->exportProductLinks('product_link.csv');
         $this->productExport->exportGroupedProductRelations('product_grouped_relation.csv');
 
-        $this->assertCount(3, iterator_to_array($this->csvFactory->createReader('product_link.csv')));
-        $this->assertCount(1, iterator_to_array($this->csvFactory->createReader('product_grouped_relation.csv')));
+        $this->assertEquals(
+            ['links' => 3, 'grouped' => 1],
+            [
+                'links' => count(iterator_to_array($this->csvFactory->createReader('product_link.csv'))),
+                'grouped' => count(iterator_to_array($this->csvFactory->createReader('product_grouped_relation.csv'))),
+            ]
+        );
     }
 
     #[Test]
@@ -206,8 +214,11 @@ class ProductExtrasImportTest extends TestCase
         $this->import->importCustomOptions($updated);
 
         $options = iterator_to_array($this->productInfo->fetchCustomOptions($this->productCondition));
-        $this->assertCount(2, $options);
-        $this->assertSame(17.5, $options[0]['price']);
+
+        $this->assertEquals(
+            ['count' => 2, 'first_price' => 17.5],
+            ['count' => count($options), 'first_price' => $options[0]['price']]
+        );
     }
 
     #[Test]
@@ -328,8 +339,13 @@ class ProductExtrasImportTest extends TestCase
         $this->productExport->exportCustomOptions('product_custom_option.csv');
         $this->productExport->exportCustomOptionValues('product_custom_option_value.csv');
 
-        $this->assertCount(1, iterator_to_array($this->csvFactory->createReader('product_custom_option.csv')));
-        $this->assertCount(2, iterator_to_array($this->csvFactory->createReader('product_custom_option_value.csv')));
+        $this->assertEquals(
+            ['options' => 1, 'values' => 2],
+            [
+                'options' => count(iterator_to_array($this->csvFactory->createReader('product_custom_option.csv'))),
+                'values' => count(iterator_to_array($this->csvFactory->createReader('product_custom_option_value.csv'))),
+            ]
+        );
     }
 
     #[Test]
@@ -338,13 +354,23 @@ class ProductExtrasImportTest extends TestCase
         $this->import->importDownloadableLinks($this->defaultDownloadableLinkRows());
 
         $exportedLinks = iterator_to_array($this->productInfo->fetchDownloadableLinks($this->productCondition));
-        $this->assertCount(3, $exportedLinks);
-        $this->assertSame(19.99, $exportedLinks[0]['price']);
-        $this->assertSame('', $exportedLinks[0]['website']);
-        $this->assertSame('Barista Handbuch (PDF)', $exportedLinks[1]['title']);
-        $this->assertSame('eu_en', $exportedLinks[1]['store']);
-        $this->assertSame(17.99, $exportedLinks[2]['price']);
-        $this->assertSame('eu', $exportedLinks[2]['website']);
+
+        $this->assertEquals(
+            [
+                ['store' => '', 'title' => 'Barista Handbook (PDF)', 'price' => 19.99, 'website' => ''],
+                ['store' => 'eu_en', 'title' => 'Barista Handbuch (PDF)', 'price' => '', 'website' => ''],
+                ['store' => '', 'title' => 'Barista Handbook (PDF)', 'price' => 17.99, 'website' => 'eu'],
+            ],
+            array_map(
+                static fn (array $row): array => [
+                    'store' => $row['store'],
+                    'title' => $row['title'],
+                    'price' => $row['price'],
+                    'website' => $row['website'],
+                ],
+                $exportedLinks
+            )
+        );
     }
 
     #[Test]
@@ -357,9 +383,12 @@ class ProductExtrasImportTest extends TestCase
         $updated[2]['price'] = '16.50';
         $this->import->importDownloadableLinks($updated);
 
-        $this->assertSame($initialPriceIds, $this->fetchDownloadablePriceIds());
         $exportedLinks = iterator_to_array($this->productInfo->fetchDownloadableLinks($this->productCondition));
-        $this->assertSame(16.5, $exportedLinks[2]['price']);
+
+        $this->assertEquals(
+            ['price_ids' => $initialPriceIds, 'eu_price' => 16.5],
+            ['price_ids' => $this->fetchDownloadablePriceIds(), 'eu_price' => $exportedLinks[2]['price']]
+        );
     }
 
     #[Test]

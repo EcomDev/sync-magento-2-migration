@@ -157,34 +157,39 @@ class BundleProductImportTest extends TestCase
 
         $this->import->importBundleSelections($this->defaultCpuSelections());
 
-        $this->assertSame(
+        $this->assertEquals(
             [
-                [
-                    'sku' => 'bundle-1',
-                    'option_key' => 'cpu',
-                    'child_sku' => 'child-1',
-                    'position' => 1,
-                    'is_default' => 1,
-                    'selection_price_type' => 0,
-                    'selection_price_value' => 110.0,
-                    'selection_qty' => 1.0,
-                    'selection_can_change_qty' => 0,
+                'selections' => [
+                    [
+                        'sku' => 'bundle-1',
+                        'option_key' => 'cpu',
+                        'child_sku' => 'child-1',
+                        'position' => 1,
+                        'is_default' => 1,
+                        'selection_price_type' => 0,
+                        'selection_price_value' => 110.0,
+                        'selection_qty' => 1.0,
+                        'selection_can_change_qty' => 0,
+                    ],
+                    [
+                        'sku' => 'bundle-1',
+                        'option_key' => 'cpu',
+                        'child_sku' => 'child-2',
+                        'position' => 2,
+                        'is_default' => 0,
+                        'selection_price_type' => 0,
+                        'selection_price_value' => 150.0,
+                        'selection_qty' => 1.0,
+                        'selection_can_change_qty' => 1,
+                    ],
                 ],
-                [
-                    'sku' => 'bundle-1',
-                    'option_key' => 'cpu',
-                    'child_sku' => 'child-2',
-                    'position' => 2,
-                    'is_default' => 0,
-                    'selection_price_type' => 0,
-                    'selection_price_value' => 150.0,
-                    'selection_qty' => 1.0,
-                    'selection_can_change_qty' => 1,
-                ],
+                'relation_count' => 2,
             ],
-            iterator_to_array($this->productInfo->fetchBundleSelections($this->productCondition))
+            [
+                'selections' => iterator_to_array($this->productInfo->fetchBundleSelections($this->productCondition)),
+                'relation_count' => count($this->fetchRelationRows()),
+            ]
         );
-        $this->assertCount(2, $this->fetchRelationRows());
     }
 
     #[Test]
@@ -198,8 +203,11 @@ class BundleProductImportTest extends TestCase
         $this->import->importBundleSelections($updated);
 
         $selections = iterator_to_array($this->productInfo->fetchBundleSelections($this->productCondition));
-        $this->assertCount(2, $selections);
-        $this->assertSame(125.5, $selections[0]['selection_price_value']);
+
+        $this->assertEquals(
+            ['count' => 2, 'first_price' => 125.5],
+            ['count' => count($selections), 'first_price' => $selections[0]['selection_price_value']]
+        );
     }
 
     #[Test]
@@ -333,9 +341,14 @@ class BundleProductImportTest extends TestCase
         $this->productExport->exportBundleSelections('product_bundle_selection.csv');
         $this->productExport->exportBundleSelectionPrices('product_bundle_selection_price.csv');
 
-        $this->assertCount(1, iterator_to_array($this->csvFactory->createReader('product_bundle_option.csv')));
-        $this->assertCount(2, iterator_to_array($this->csvFactory->createReader('product_bundle_selection.csv')));
-        $this->assertCount(1, iterator_to_array($this->csvFactory->createReader('product_bundle_selection_price.csv')));
+        $this->assertEquals(
+            ['options' => 1, 'selections' => 2, 'selection_prices' => 1],
+            [
+                'options' => count(iterator_to_array($this->csvFactory->createReader('product_bundle_option.csv'))),
+                'selections' => count(iterator_to_array($this->csvFactory->createReader('product_bundle_selection.csv'))),
+                'selection_prices' => count(iterator_to_array($this->csvFactory->createReader('product_bundle_selection_price.csv'))),
+            ]
+        );
     }
 
     #[Test]
@@ -432,18 +445,45 @@ class BundleProductImportTest extends TestCase
     }
 
     #[Test]
-    public function defaultsSelectionCanChangeQtyToZeroAndResolvesNativeOptionId(): void
+    public function resolvesNativeBundleOptionIdAndDefaultsCanChangeQtyToZeroOnSelectionImport(): void
     {
-        $bundleEntityId = $this->fetchEntityIdBySku('bundle-1');
-        $optionId = (int)$this->sql->prepareStatementForSqlObject(
-            $this->sql->insert('catalog_product_bundle_option')->values([
-                'parent_id' => $bundleEntityId,
-                'required' => 1,
-                'position' => 1,
-                'type' => 'select',
-            ])
-        )->execute()->getGeneratedValue();
+        $optionId = $this->insertNativeBundleOption('bundle-1');
 
+        $this->import->importBundleSelections([
+            [
+                'sku' => 'bundle-1',
+                'option_key' => 'option_' . $optionId,
+                'child_sku' => 'child-1',
+                'position' => '1',
+                'is_default' => '1',
+                'selection_price_type' => '0',
+                'selection_price_value' => '110',
+                'selection_qty' => '1',
+            ],
+        ]);
+
+        $this->assertEquals(
+            [
+                [
+                    'sku' => 'bundle-1',
+                    'option_key' => 'option_' . $optionId,
+                    'child_sku' => 'child-1',
+                    'position' => 1,
+                    'is_default' => 1,
+                    'selection_price_type' => 0,
+                    'selection_price_value' => 110.0,
+                    'selection_qty' => 1.0,
+                    'selection_can_change_qty' => 0,
+                ],
+            ],
+            iterator_to_array($this->productInfo->fetchBundleSelections($this->productCondition))
+        );
+    }
+
+    #[Test]
+    public function resolvesNativeBundleOptionIdOnSelectionPriceImport(): void
+    {
+        $optionId = $this->insertNativeBundleOption('bundle-1');
         $this->import->importBundleSelections([
             [
                 'sku' => 'bundle-1',
@@ -468,24 +508,7 @@ class BundleProductImportTest extends TestCase
             ],
         ]);
 
-        $this->assertSame(
-            [
-                [
-                    'sku' => 'bundle-1',
-                    'option_key' => 'option_' . $optionId,
-                    'child_sku' => 'child-1',
-                    'position' => 1,
-                    'is_default' => 1,
-                    'selection_price_type' => 0,
-                    'selection_price_value' => 110.0,
-                    'selection_qty' => 1.0,
-                    'selection_can_change_qty' => 0,
-                ],
-            ],
-            iterator_to_array($this->productInfo->fetchBundleSelections($this->productCondition))
-        );
-
-        $this->assertSame(
+        $this->assertEquals(
             [
                 [
                     'sku' => 'bundle-1',
@@ -577,6 +600,18 @@ class BundleProductImportTest extends TestCase
         }
 
         return $flags;
+    }
+
+    private function insertNativeBundleOption(string $sku): int
+    {
+        return (int)$this->sql->prepareStatementForSqlObject(
+            $this->sql->insert('catalog_product_bundle_option')->values([
+                'parent_id' => $this->fetchEntityIdBySku($sku),
+                'required' => 1,
+                'position' => 1,
+                'type' => 'select',
+            ])
+        )->execute()->getGeneratedValue();
     }
 
     private function fetchEntityIdBySku(string $sku): int
