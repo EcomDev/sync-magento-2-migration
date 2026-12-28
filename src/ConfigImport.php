@@ -8,6 +8,8 @@ declare(strict_types=1);
 
 namespace EcomDev\MagentoMigration;
 
+use EcomDev\MagentoMigration\Log\Logger;
+use EcomDev\MagentoMigration\Log\NullLogger;
 use EcomDev\MagentoMigration\Sql\InsertOnDuplicate;
 use EcomDev\MagentoMigration\Sql\Transaction;
 use Laminas\Db\Adapter\Adapter;
@@ -27,29 +29,25 @@ class ConfigImport
 
     private readonly ConfigPathFilter $filter;
 
-    /** @var null|\Closure(string):void */
-    private readonly ?\Closure $warningLogger;
-
     public function __construct(
         private readonly MagentoEavInfo $info,
         private readonly Sql $sql,
         ?ConfigPathFilter $filter = null,
-        ?callable $warningLogger = null
+        private readonly Logger $logger = new NullLogger()
     ) {
         $this->filter = $filter ?? new ConfigPathFilter();
-        $this->warningLogger = $warningLogger !== null ? $warningLogger(...) : null;
     }
 
     public static function createFromAdapter(
         Adapter $adapter,
         bool $allowEncryptedConfig = false,
-        ?callable $warningLogger = null
+        Logger $logger = new NullLogger()
     ): self {
         return new self(
             MagentoEavInfo::createFromAdapter($adapter),
             new Sql($adapter),
             new ConfigPathFilter(allowEncrypted: $allowEncryptedConfig),
-            $warningLogger
+            $logger
         );
     }
 
@@ -144,12 +142,12 @@ class ConfigImport
         $value = isset($row['value']) ? (string)$row['value'] : null;
 
         if (!$this->filter->isPathAllowed($path)) {
-            $this->warn(sprintf('Skipping denied config path "%s"', $path));
+            $this->logger->warning(sprintf('Skipping denied config path "%s"', $path));
             return null;
         }
 
         if (!$this->filter->isValueAllowed($value)) {
-            $this->warn(sprintf('Skipping encrypted config value at path "%s"', $path));
+            $this->logger->warning(sprintf('Skipping encrypted config value at path "%s"', $path));
             return null;
         }
 
@@ -200,7 +198,7 @@ class ConfigImport
             return $this->resolveMappedScopeId('store', $scopeCode, $storeMap);
         }
 
-        $this->warn(sprintf('Skipping config for unsupported scope "%s"', $scope));
+        $this->logger->warning(sprintf('Skipping config for unsupported scope "%s"', $scope));
         return null;
     }
 
@@ -210,17 +208,10 @@ class ConfigImport
     private function resolveMappedScopeId(string $scopeLabel, string $scopeCode, array $scopeMap): ?int
     {
         if ($scopeCode === '' || !isset($scopeMap[$scopeCode])) {
-            $this->warn(sprintf('Skipping config for unknown %s code "%s"', $scopeLabel, $scopeCode));
+            $this->logger->warning(sprintf('Skipping config for unknown %s code "%s"', $scopeLabel, $scopeCode));
             return null;
         }
 
         return $scopeMap[$scopeCode];
-    }
-
-    private function warn(string $message): void
-    {
-        if ($this->warningLogger !== null) {
-            ($this->warningLogger)($message);
-        }
     }
 }

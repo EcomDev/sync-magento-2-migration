@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace EcomDev\MagentoMigration;
 
+use EcomDev\MagentoMigration\Log\ClimateLogger;
 use League\CLImate\CLImate;
 use League\CLImate\Exceptions\InvalidArgumentException;
 
@@ -50,9 +51,7 @@ class ImportApplication
                 $adapter,
                 (bool)$cli->arguments->get('decode_data'),
                 (bool)$cli->arguments->get('allow_encrypted_config'),
-                static function (string $warning) use ($cli): void {
-                    $cli->comment($warning);
-                }
+                new ClimateLogger($cli)
             );
 
             $this->executeStages($cli, $import);

@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace EcomDev\MagentoMigration;
 
+use EcomDev\MagentoMigration\Log\MemoryLogger;
 use Laminas\Db\Adapter\Adapter;
 use Laminas\Db\Sql\Sql;
 use PHPUnit\Framework\Attributes\Test;
@@ -25,8 +26,7 @@ class ConfigImportTest extends TestCase
 
     private ConfigImport $import;
 
-    /** @var string[] */
-    private array $warnings;
+    private MemoryLogger $logger;
 
     protected function setUp(): void
     {
@@ -40,13 +40,11 @@ class ConfigImportTest extends TestCase
         $this->testDb->ensureMultiStoreFixture($this->connection);
         $this->eavInfo = MagentoEavInfo::createFromAdapter($this->connection);
 
-        $this->warnings = [];
+        $this->logger = new MemoryLogger();
         $this->import = ConfigImport::createFromAdapter(
             $this->connection,
             allowEncryptedConfig: false,
-            warningLogger: function (string $message): void {
-                $this->warnings[] = $message;
-            }
+            logger: $this->logger
         );
     }
 
@@ -96,7 +94,7 @@ class ConfigImportTest extends TestCase
         ]);
 
         $this->assertNull($this->fetchConfigValue('default', 0, 'payment/stripe/api_key'));
-        $this->assertCount(1, $this->warnings);
+        $this->assertCount(1, $this->logger->warnings());
     }
 
     #[Test]
@@ -107,7 +105,7 @@ class ConfigImportTest extends TestCase
         ]);
 
         $this->assertNull($this->fetchConfigValue('default', 0, 'catalog/custom/token'));
-        $this->assertCount(1, $this->warnings);
+        $this->assertCount(1, $this->logger->warnings());
     }
 
     #[Test]
@@ -129,7 +127,7 @@ class ConfigImportTest extends TestCase
             ['scope' => 'websites', 'scope_code' => 'unknown_ws', 'path' => 'currency/options/base', 'value' => 'CHF'],
         ]);
 
-        $this->assertCount(1, $this->warnings);
+        $this->assertCount(1, $this->logger->warnings());
     }
 
     #[Test]

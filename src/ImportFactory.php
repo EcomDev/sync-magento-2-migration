@@ -8,6 +8,8 @@ declare(strict_types=1);
 
 namespace EcomDev\MagentoMigration;
 
+use EcomDev\MagentoMigration\Log\Logger;
+use EcomDev\MagentoMigration\Log\NullLogger;
 use EcomDev\MagentoMigration\Sql\TableResolverFactory;
 use Laminas\Db\Metadata\Source\Factory as MetadataFactory;
 use Laminas\Db\Sql\Sql;
@@ -19,7 +21,7 @@ class ImportFactory
         ConnectionPool $connectionPool,
         bool $decodeData = false,
         bool $allowEncryptedConfig = false,
-        ?callable $warningLogger = null
+        Logger $logger = new NullLogger()
     ): Import {
         $adapter = $connectionPool->createConnection();
         $readAdapter = $connectionPool->createConnection();
@@ -37,7 +39,7 @@ class ImportFactory
                 $eavInfo,
                 $sql,
                 new ConfigPathFilter(allowEncrypted: $allowEncryptedConfig),
-                $warningLogger
+                $logger
             ),
             new TaxImport($eavInfo, $sql, $resolverFactory, $lookup),
             new EavMetadataImport($sql, $eavInfo),
