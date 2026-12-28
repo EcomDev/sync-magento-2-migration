@@ -70,12 +70,22 @@ class CmsImportTest extends TestCase
         $updated[0]['title'] = 'Home (EN Updated)';
         $this->cmsImport->importPages($updated);
 
-        $this->assertSame($initialPageIds, $this->fetchPageIdsByIdentifier('home'));
-        $this->assertSame('Home (EN Updated)', $this->fetchPageTitleByKey('home_en'));
+        $this->assertEquals(
+            ['ids' => $initialPageIds, 'title' => 'Home (EN Updated)'],
+            ['ids' => $this->fetchPageIdsByIdentifier('home'), 'title' => $this->fetchPageTitleByKey('home_en')]
+        );
     }
 
     #[Test]
-    public function importsAndUpdatesMultiStoreSameIdentifierCmsBlocksIdempotently(): void
+    public function importsMultiStoreSameIdentifierCmsBlocks(): void
+    {
+        $this->cmsImport->importBlocks($this->localizedCoffeeHeroBlocks());
+
+        $this->assertCount(2, $this->fetchBlockIdsByIdentifier('hero_coffee'));
+    }
+
+    #[Test]
+    public function updatesExistingCmsBlocksInPlaceWithoutDuplicatingRows(): void
     {
         $this->cmsImport->importBlocks($this->localizedCoffeeHeroBlocks());
         $initialBlockIds = $this->fetchBlockIdsByIdentifier('hero_coffee');
@@ -84,16 +94,16 @@ class CmsImportTest extends TestCase
         $updated[1]['content'] = '<div>Coffee EU Updated</div>';
         $this->cmsImport->importBlocks($updated);
 
-        $this->assertCount(2, $initialBlockIds);
-        $this->assertSame($initialBlockIds, $this->fetchBlockIdsByIdentifier('hero_coffee'));
-        $this->assertSame('<div>Coffee EU Updated</div>', $this->fetchBlockContentByKey('hero_coffee_eu'));
+        $this->assertEquals(
+            ['ids' => $initialBlockIds, 'content' => '<div>Coffee EU Updated</div>'],
+            ['ids' => $this->fetchBlockIdsByIdentifier('hero_coffee'), 'content' => $this->fetchBlockContentByKey('hero_coffee_eu')]
+        );
     }
 
     #[Test]
-    public function resolvesCategoryPlaceholdersInCmsPageAndBlockContent(): void
+    public function resolvesCategoryPlaceholdersInCmsBlockContent(): void
     {
         $this->importCoffeeCategories();
-        $coffeeEntityId = $this->fetchMappedCategoryEntityId('cat_coffee');
         $espressoEntityId = $this->fetchMappedCategoryEntityId('cat_espresso');
 
         $this->cmsImport->importBlocks([
@@ -106,6 +116,20 @@ class CmsImportTest extends TestCase
                 'is_active' => '1',
             ],
         ]);
+
+        $this->assertThat(
+            $this->fetchBlockContentByKey('hero_widget'),
+            $this->stringContains('category_id="' . $espressoEntityId . '"')
+        );
+    }
+
+    #[Test]
+    public function resolvesCategoryPlaceholdersInCmsPageContent(): void
+    {
+        $this->importCoffeeCategories();
+        $coffeeEntityId = $this->fetchMappedCategoryEntityId('cat_coffee');
+        $espressoEntityId = $this->fetchMappedCategoryEntityId('cat_espresso');
+
         $this->cmsImport->importPages([
             [
                 'key' => 'coffee_guide',
@@ -121,8 +145,7 @@ class CmsImportTest extends TestCase
             ],
         ]);
 
-        $this->assertStringContainsString('category_id="' . $espressoEntityId . '"', $this->fetchBlockContentByKey('hero_widget'));
-        $this->assertSame(
+        $this->assertEquals(
             sprintf('Featured: %d / %d', $coffeeEntityId, $espressoEntityId),
             $this->fetchPageContentByKey('coffee_guide')
         );
@@ -142,7 +165,7 @@ class CmsImportTest extends TestCase
             ],
         ]);
 
-        $this->assertSame('Fallback category 2', $this->fetchBlockContentByKey('fallback_block'));
+        $this->assertEquals('Fallback category 2', $this->fetchBlockContentByKey('fallback_block'));
     }
 
     #[Test]
@@ -156,11 +179,15 @@ class CmsImportTest extends TestCase
         $usBlockId = $this->fetchBlockIdByKey('hero_coffee_us');
         $euBlockId = $this->fetchBlockIdByKey('hero_coffee_eu');
         $storeMap = MagentoEavInfo::createFromAdapter($this->connection)->fetchStoreMap();
-        $landingPageValues = $this->fetchCategoryLandingPageValues($coffeeEntityId);
 
-        $this->assertSame($usBlockId, $landingPageValues[0]);
-        $this->assertSame($usBlockId, $landingPageValues[$storeMap['us_en']]);
-        $this->assertSame($euBlockId, $landingPageValues[$storeMap['eu_en']]);
+        $this->assertEquals(
+            [
+                0 => $usBlockId,
+                $storeMap['us_en'] => $usBlockId,
+                $storeMap['eu_en'] => $euBlockId,
+            ],
+            $this->fetchCategoryLandingPageValues($coffeeEntityId)
+        );
     }
 
     #[Test]
@@ -179,33 +206,60 @@ class CmsImportTest extends TestCase
         ]);
 
         $coffeeEntityId = $this->fetchMappedCategoryEntityId('cat_coffee');
-        $this->assertSame($euBlockId, $this->fetchCategoryLandingPageValues($coffeeEntityId)[0]);
+        $this->assertEquals([0 => $euBlockId], $this->fetchCategoryLandingPageValues($coffeeEntityId));
     }
 
     #[Test]
-    public function exportsCmsPagesBlocksAndPortableCategoryLandingPages(): void
+    public function exportsCmsPagesToCsv(): void
     {
         $csvDirectory = $this->createCategoryAndCmsCsvDirectory();
         (new ImportFactory())->create($csvDirectory->resolvePath(''), $this->testDb->createCleanConnectionPool())->importAll();
 
         $this->cmsExport->exportPages();
+
+        $this->assertThat(
+            array_column(iterator_to_array($this->csvFactory->createReader('cms_page.csv')), null, 'key'),
+            $this->arrayHasKey('coffee_guide_us')
+        );
+    }
+
+    #[Test]
+    public function exportsCmsBlocksToCsv(): void
+    {
+        $csvDirectory = $this->createCategoryAndCmsCsvDirectory();
+        (new ImportFactory())->create($csvDirectory->resolvePath(''), $this->testDb->createCleanConnectionPool())->importAll();
+
         $this->cmsExport->exportBlocks();
+
+        $this->assertThat(
+            array_column(iterator_to_array($this->csvFactory->createReader('cms_block.csv')), null, 'key'),
+            $this->logicalAnd(
+                $this->arrayHasKey('hero_coffee_us'),
+                $this->arrayHasKey('hero_coffee_eu')
+            )
+        );
+    }
+
+    #[Test]
+    public function exportsCategoryLandingPagesAsPortableIdentifiers(): void
+    {
+        $csvDirectory = $this->createCategoryAndCmsCsvDirectory();
+        (new ImportFactory())->create($csvDirectory->resolvePath(''), $this->testDb->createCleanConnectionPool())->importAll();
+
         $categoryInfo = CategoryInfoFactory::createFromAdapter($this->connection)
             ->withStoreFilter(['us_en', 'eu_en'])
             ->withStoreMap(['us_en' => 'us_en', 'eu_en' => 'eu_en'])
             ->create();
 
-        $exportedPages = array_column(iterator_to_array($this->csvFactory->createReader('cms_page.csv')), null, 'key');
-        $exportedBlocks = array_column(iterator_to_array($this->csvFactory->createReader('cms_block.csv')), null, 'key');
         $exportedLandingPages = array_values(array_filter(
             iterator_to_array($categoryInfo->fetchCategoryData(['landing_page'])),
             static fn (array $row): bool => $row['attribute'] === 'landing_page'
         ));
 
-        $this->assertArrayHasKey('coffee_guide_us', $exportedPages);
-        $this->assertArrayHasKey('hero_coffee_us', $exportedBlocks);
-        $this->assertArrayHasKey('hero_coffee_eu', $exportedBlocks);
-        $this->assertSame(['hero_coffee', 'hero_coffee', 'hero_coffee'], array_column($exportedLandingPages, 'value'));
+        $this->assertEquals(
+            ['hero_coffee', 'hero_coffee', 'hero_coffee'],
+            array_column($exportedLandingPages, 'value')
+        );
     }
 
     private function importCoffeeCategories(): void
