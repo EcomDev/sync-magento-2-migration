@@ -72,44 +72,85 @@ class TaxImportTest extends TestCase
         $this->taxImport->importTaxClasses($this->euTaxClasses());
         $this->taxImport->importTaxClasses($this->euTaxClasses());
 
-        $this->assertSame($initialTaxableGoodsId, $this->fetchTaxClassId('Taxable Goods', 'PRODUCT'));
-        $this->assertSame($initialRetailCustomerId, $this->fetchTaxClassId('Retail Customer', 'CUSTOMER'));
-        $this->assertGreaterThan(0, $this->fetchTaxClassId('Reduced VAT Goods', 'PRODUCT'));
-        $this->assertGreaterThan(0, $this->fetchTaxClassId('EU B2B Reverse Charge', 'CUSTOMER'));
+        $this->assertThat(
+            [
+                'taxable' => $this->fetchTaxClassId('Taxable Goods', 'PRODUCT'),
+                'retail' => $this->fetchTaxClassId('Retail Customer', 'CUSTOMER'),
+                'reduced' => $this->fetchTaxClassId('Reduced VAT Goods', 'PRODUCT'),
+                'b2b' => $this->fetchTaxClassId('EU B2B Reverse Charge', 'CUSTOMER'),
+            ],
+            $this->logicalAnd(
+                $this->callback(static fn (array $ids): bool => $ids['taxable'] === $initialTaxableGoodsId
+                    && $ids['retail'] === $initialRetailCustomerId
+                    && $ids['reduced'] > 0
+                    && $ids['b2b'] > 0)
+            )
+        );
     }
 
     #[Test]
-    public function importsAndUpdatesTaxRatesIncludingZipRangeColumns(): void
+    public function importsTaxRatesWithZipRangeColumns(): void
     {
         $this->taxImport->importTaxRates($this->euTaxRates());
-        $initialRateId = $this->fetchTaxRateRow('EU-DE-STD-19.0')['tax_calculation_rate_id'];
+
+        $rangeRate = $this->fetchTaxRateRow('EU-NL-RANGE-21.0');
+
+        $this->assertEquals(
+            [
+                'rate' => '21.0000',
+                'zip_is_range' => 1,
+                'zip_from' => 1000,
+                'zip_to' => 1999,
+            ],
+            [
+                'rate' => (string)$rangeRate['rate'],
+                'zip_is_range' => (int)$rangeRate['zip_is_range'],
+                'zip_from' => (int)$rangeRate['zip_from'],
+                'zip_to' => (int)$rangeRate['zip_to'],
+            ]
+        );
+    }
+
+    #[Test]
+    public function updatesExistingTaxRatesWithoutRotatingPrimaryKey(): void
+    {
+        $this->taxImport->importTaxRates($this->euTaxRates());
+        $initialRateId = (int)$this->fetchTaxRateRow('EU-DE-STD-19.0')['tax_calculation_rate_id'];
 
         $updatedRates = $this->euTaxRates();
         $updatedRates[0]['rate'] = '20.0000';
         $this->taxImport->importTaxRates($updatedRates);
 
         $updatedStandard = $this->fetchTaxRateRow('EU-DE-STD-19.0');
-        $rangeRate = $this->fetchTaxRateRow('EU-NL-RANGE-21.0');
-        $this->assertSame($initialRateId, $updatedStandard['tax_calculation_rate_id']);
-        $this->assertSame('20.0000', (string)$updatedStandard['rate']);
-        $this->assertSame(1, (int)$rangeRate['zip_is_range']);
-        $this->assertSame(1000, (int)$rangeRate['zip_from']);
-        $this->assertSame(1999, (int)$rangeRate['zip_to']);
+
+        $this->assertEquals(
+            ['tax_calculation_rate_id' => $initialRateId, 'rate' => '20.0000'],
+            [
+                'tax_calculation_rate_id' => (int)$updatedStandard['tax_calculation_rate_id'],
+                'rate' => (string)$updatedStandard['rate'],
+            ]
+        );
     }
 
     #[Test]
-    public function importsAndUpdatesTaxRulesWithoutDuplicatingRows(): void
+    public function updatesExistingTaxRulesWithoutDuplicatingRows(): void
     {
         $this->taxImport->importTaxRules($this->euTaxRules());
-        $initialRuleId = $this->fetchTaxRuleRow('EU Standard VAT (Retail)')['tax_calculation_rule_id'];
+        $initialRuleId = (int)$this->fetchTaxRuleRow('EU Standard VAT (Retail)')['tax_calculation_rule_id'];
 
         $updatedRules = $this->euTaxRules();
         $updatedRules[0]['priority'] = '5';
         $this->taxImport->importTaxRules($updatedRules);
 
         $updatedRule = $this->fetchTaxRuleRow('EU Standard VAT (Retail)');
-        $this->assertSame($initialRuleId, $updatedRule['tax_calculation_rule_id']);
-        $this->assertSame(5, (int)$updatedRule['priority']);
+
+        $this->assertEquals(
+            ['tax_calculation_rule_id' => $initialRuleId, 'priority' => 5],
+            [
+                'tax_calculation_rule_id' => (int)$updatedRule['tax_calculation_rule_id'],
+                'priority' => (int)$updatedRule['priority'],
+            ]
+        );
     }
 
     #[Test]
@@ -121,8 +162,13 @@ class TaxImportTest extends TestCase
 
         $this->taxImport->importTaxCalculations($this->euTaxCalculations());
 
-        $this->assertCount(4, $initialCalculationIds);
-        $this->assertSame($initialCalculationIds, $this->fetchTaxCalculationIds());
+        $this->assertThat(
+            $this->fetchTaxCalculationIds(),
+            $this->logicalAnd(
+                $this->countOf(4),
+                $this->equalTo($initialCalculationIds)
+            )
+        );
     }
 
     #[Test]
@@ -154,7 +200,7 @@ class TaxImportTest extends TestCase
             ['code' => 'Wholesale EU B2B', 'tax_class' => 'EU B2B Reverse Charge'],
             ['code' => 'VIP Numeric', 'tax_class' => (string)$retailTaxClassId],
         ]);
-        $initialB2bGroupId = $this->fetchCustomerGroupByCode('Wholesale EU B2B')['customer_group_id'];
+        $initialB2bGroupId = (int)$this->fetchCustomerGroupByCode('Wholesale EU B2B')['customer_group_id'];
 
         $this->taxImport->importCustomerGroups([
             ['code' => 'Wholesale EU B2B', 'tax_class' => 'EU B2B Reverse Charge'],
@@ -162,9 +208,19 @@ class TaxImportTest extends TestCase
 
         $b2bGroup = $this->fetchCustomerGroupByCode('Wholesale EU B2B');
         $vipGroup = $this->fetchCustomerGroupByCode('VIP Numeric');
-        $this->assertSame($initialB2bGroupId, $b2bGroup['customer_group_id']);
-        $this->assertSame($b2bTaxClassId, (int)$b2bGroup['tax_class_id']);
-        $this->assertSame($retailTaxClassId, (int)$vipGroup['tax_class_id']);
+
+        $this->assertEquals(
+            [
+                'b2b_id' => $initialB2bGroupId,
+                'b2b_tax_class_id' => $b2bTaxClassId,
+                'vip_tax_class_id' => $retailTaxClassId,
+            ],
+            [
+                'b2b_id' => (int)$b2bGroup['customer_group_id'],
+                'b2b_tax_class_id' => (int)$b2bGroup['tax_class_id'],
+                'vip_tax_class_id' => (int)$vipGroup['tax_class_id'],
+            ]
+        );
     }
 
     #[Test]
@@ -178,34 +234,42 @@ class TaxImportTest extends TestCase
         ]);
 
         $zeroGroup = $this->fetchCustomerGroupById(0);
-        $this->assertSame('NOT LOGGED IN', $zeroGroup['customer_group_code']);
-        $this->assertSame($retailTaxClassId, (int)$zeroGroup['tax_class_id']);
+
+        $this->assertEquals(
+            ['customer_group_code' => 'NOT LOGGED IN', 'tax_class_id' => $retailTaxClassId],
+            [
+                'customer_group_code' => $zeroGroup['customer_group_code'],
+                'tax_class_id' => (int)$zeroGroup['tax_class_id'],
+            ]
+        );
     }
 
     #[Test]
-    public function exportsTaxTablesAndCustomerGroupsSymmetrically(): void
+    public function exportsTaxClassesToCsv(): void
     {
-        $this->seedEuTaxDefinitions();
-        $this->taxImport->importTaxCalculations($this->euTaxCalculations());
-        $this->taxImport->importCustomerGroups([
-            ['code' => 'Wholesale EU B2B', 'tax_class' => 'EU B2B Reverse Charge'],
-        ]);
+        $this->taxImport->importTaxClasses($this->euTaxClasses());
 
         $this->taxExport->exportTaxClasses();
+
+        $this->assertThat(
+            iterator_to_array($this->csvFactory->createReader('tax_class.csv')),
+            $this->logicalAnd(
+                $this->containsEqual(['class_name' => 'Reduced VAT Goods', 'class_type' => 'PRODUCT']),
+                $this->containsEqual(['class_name' => 'EU B2B Reverse Charge', 'class_type' => 'CUSTOMER'])
+            )
+        );
+    }
+
+    #[Test]
+    public function exportsTaxRatesToCsv(): void
+    {
+        $this->taxImport->importTaxRates($this->euTaxRates());
+
         $this->taxExport->exportTaxRates();
-        $this->taxExport->exportTaxRules();
-        $this->taxExport->exportTaxCalculations();
-        $this->taxExport->exportCustomerGroups();
 
-        $exportedClasses = iterator_to_array($this->csvFactory->createReader('tax_class.csv'));
-        $exportedRates = iterator_to_array($this->csvFactory->createReader('tax_rate.csv'));
-        $exportedRules = iterator_to_array($this->csvFactory->createReader('tax_rule.csv'));
-        $exportedCalculations = iterator_to_array($this->csvFactory->createReader('tax_calculation.csv'));
-        $exportedGroups = iterator_to_array($this->csvFactory->createReader('customer_group.csv'));
-
-        $this->assertContains(['class_name' => 'Reduced VAT Goods', 'class_type' => 'PRODUCT'], $exportedClasses);
-        $this->assertContains(
-            [
+        $this->assertThat(
+            iterator_to_array($this->csvFactory->createReader('tax_rate.csv')),
+            $this->containsEqual([
                 'code' => 'EU-NL-RANGE-21.0',
                 'tax_country_id' => 'NL',
                 'tax_region_id' => '0',
@@ -214,17 +278,53 @@ class TaxImportTest extends TestCase
                 'zip_is_range' => '1',
                 'zip_from' => '1000',
                 'zip_to' => '1999',
-            ],
-            $exportedRates
+            ])
         );
-        $this->assertCount(3, $exportedRules);
-        $this->assertCount(4, $exportedCalculations);
-        $this->assertNotContains('NOT LOGGED IN', array_column($exportedGroups, 'code'));
-        $this->assertContains(['code' => 'Wholesale EU B2B', 'tax_class' => 'EU B2B Reverse Charge'], $exportedGroups);
     }
 
     #[Test]
-    public function resolvesProductTaxClassByNameAndNumericIdAndExportsClassNames(): void
+    public function exportsTaxRulesAndCalculationsToCsv(): void
+    {
+        $this->seedEuTaxDefinitions();
+        $this->taxImport->importTaxCalculations($this->euTaxCalculations());
+
+        $this->taxExport->exportTaxRules();
+        $this->taxExport->exportTaxCalculations();
+
+        $this->assertEquals(
+            ['rules' => 3, 'calculations' => 4],
+            [
+                'rules' => count(iterator_to_array($this->csvFactory->createReader('tax_rule.csv'))),
+                'calculations' => count(iterator_to_array($this->csvFactory->createReader('tax_calculation.csv'))),
+            ]
+        );
+    }
+
+    #[Test]
+    public function exportsCustomerGroupsExcludingNotLoggedIn(): void
+    {
+        $this->taxImport->importTaxClasses($this->euTaxClasses());
+        $this->taxImport->importCustomerGroups([
+            ['code' => 'Wholesale EU B2B', 'tax_class' => 'EU B2B Reverse Charge'],
+        ]);
+
+        $this->taxExport->exportCustomerGroups();
+
+        $exportedGroups = iterator_to_array($this->csvFactory->createReader('customer_group.csv'));
+
+        $this->assertThat(
+            $exportedGroups,
+            $this->logicalAnd(
+                $this->containsEqual(['code' => 'Wholesale EU B2B', 'tax_class' => 'EU B2B Reverse Charge']),
+                $this->callback(
+                    static fn (array $rows): bool => !in_array('NOT LOGGED IN', array_column($rows, 'code'), true)
+                )
+            )
+        );
+    }
+
+    #[Test]
+    public function resolvesProductTaxClassByNameAndNumericIdOnImport(): void
     {
         $this->taxImport->importTaxClasses($this->euTaxClasses());
         $taxableGoodsId = $this->fetchTaxClassId('Taxable Goods', 'PRODUCT');
@@ -239,14 +339,35 @@ class TaxImportTest extends TestCase
             ['sku' => 'espresso-machine', 'attribute' => 'tax_class_id', 'store' => 'admin', 'value' => (string)$taxableGoodsId],
         ]);
 
-        $this->assertSame($reducedVatId, $this->fetchProductTaxClassId('coffee-beans'));
-        $this->assertSame($taxableGoodsId, $this->fetchProductTaxClassId('espresso-machine'));
+        $this->assertEquals(
+            ['coffee-beans' => $reducedVatId, 'espresso-machine' => $taxableGoodsId],
+            [
+                'coffee-beans' => $this->fetchProductTaxClassId('coffee-beans'),
+                'espresso-machine' => $this->fetchProductTaxClassId('espresso-machine'),
+            ]
+        );
+    }
+
+    #[Test]
+    public function exportsProductTaxClassAsClassName(): void
+    {
+        $this->taxImport->importTaxClasses($this->euTaxClasses());
+        $taxableGoodsId = $this->fetchTaxClassId('Taxable Goods', 'PRODUCT');
+        $this->productImport->importProducts([
+            ['sku' => 'coffee-beans', 'type' => 'simple', 'set' => 'Default'],
+            ['sku' => 'espresso-machine', 'type' => 'simple', 'set' => 'Default'],
+        ]);
+        $this->productImport->importProductData([
+            ['sku' => 'coffee-beans', 'attribute' => 'tax_class_id', 'store' => 'admin', 'value' => 'Reduced VAT Goods'],
+            ['sku' => 'espresso-machine', 'attribute' => 'tax_class_id', 'store' => 'admin', 'value' => (string)$taxableGoodsId],
+        ]);
 
         $productCondition = $this->conditionFactory->createForTable('catalog_product_entity', 'entity_id');
         $exportedTaxAttributes = array_values(array_filter(
             iterator_to_array($this->productInfo->fetchProductAttributes($productCondition)),
             static fn (array $row): bool => $row['attribute'] === 'tax_class_id'
         ));
+
         $this->assertEquals(
             [
                 ['sku' => 'coffee-beans', 'attribute' => 'tax_class_id', 'value' => 'Reduced VAT Goods', 'store' => ''],
@@ -292,7 +413,7 @@ class TaxImportTest extends TestCase
         $this->productImport->importTierPrices($tierRows);
 
         $productCondition = $this->conditionFactory->createForTable('catalog_product_entity', 'entity_id');
-        $this->assertSame(
+        $this->assertEquals(
             [
                 [
                     'sku' => 'coffee-beans',
