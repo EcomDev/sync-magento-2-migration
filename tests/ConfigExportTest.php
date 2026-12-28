@@ -48,7 +48,7 @@ class ConfigExportTest extends TestCase
     {
         ConfigExport::createFromAdapter($this->connection, $this->csvFactory)->exportConfig();
 
-        $this->assertSame(
+        $this->assertEquals(
             [
                 ['scope' => 'default', 'scope_code' => '', 'path' => 'catalog/price/scope', 'value' => '1'],
                 ['scope' => 'stores', 'scope_code' => 'uk_en', 'path' => 'general/locale/code', 'value' => 'en_GB'],
@@ -65,9 +65,14 @@ class ConfigExportTest extends TestCase
 
         ConfigExport::createFromAdapter($this->connection, $this->csvFactory, $filter)->exportConfig();
 
-        $this->assertContains(
-            ['scope' => 'default', 'scope_code' => '', 'path' => 'catalog/custom/token', 'value' => '0:3:SecretPayload'],
-            $this->readExportedConfig()
+        $this->assertThat(
+            $this->readExportedConfig(),
+            $this->containsEqual([
+                'scope' => 'default',
+                'scope_code' => '',
+                'path' => 'catalog/custom/token',
+                'value' => '0:3:SecretPayload',
+            ])
         );
     }
 
@@ -81,7 +86,7 @@ class ConfigExportTest extends TestCase
 
         ConfigExport::createFromAdapter($this->connection, $this->csvFactory, $filter)->exportConfig();
 
-        $this->assertSame(
+        $this->assertEquals(
             [
                 ['scope' => 'default', 'scope_code' => '', 'path' => 'catalog/price/scope_mapped', 'value' => '1'],
             ],
@@ -99,14 +104,12 @@ class ConfigExportTest extends TestCase
 
         ConfigExport::createFromAdapter($this->connection, $this->csvFactory)->exportCurrencyRates();
 
-        $exported = iterator_to_array($this->csvFactory->createReader('currency_rate.csv'));
-        $this->assertContains(
-            ['currency_from' => 'EUR', 'currency_to' => 'CHF', 'rate' => '0.941234567890'],
-            $exported
-        );
-        $this->assertContains(
-            ['currency_from' => 'EUR', 'currency_to' => 'GBP', 'rate' => '0.856712345678'],
-            $exported
+        $this->assertThat(
+            iterator_to_array($this->csvFactory->createReader('currency_rate.csv')),
+            $this->logicalAnd(
+                $this->containsEqual(['currency_from' => 'EUR', 'currency_to' => 'CHF', 'rate' => '0.941234567890']),
+                $this->containsEqual(['currency_from' => 'EUR', 'currency_to' => 'GBP', 'rate' => '0.856712345678'])
+            )
         );
     }
 

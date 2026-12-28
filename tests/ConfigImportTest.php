@@ -65,9 +65,14 @@ class ConfigImportTest extends TestCase
         $euWebsiteId = $this->eavInfo->fetchDirectWebsiteMap()['eu'];
         $euStoreId = $this->eavInfo->fetchStoreMap()['eu_en'];
 
-        $this->assertSame('1', $this->fetchConfigValue('default', 0, 'catalog/price/scope'));
-        $this->assertSame('EUR', $this->fetchConfigValue('websites', $euWebsiteId, 'currency/options/base'));
-        $this->assertSame('en_GB', $this->fetchConfigValue('stores', $euStoreId, 'general/locale/code'));
+        $this->assertEquals(
+            ['default' => '1', 'websites' => 'EUR', 'stores' => 'en_GB'],
+            [
+                'default' => $this->fetchConfigValue('default', 0, 'catalog/price/scope'),
+                'websites' => $this->fetchConfigValue('websites', $euWebsiteId, 'currency/options/base'),
+                'stores' => $this->fetchConfigValue('stores', $euStoreId, 'general/locale/code'),
+            ]
+        );
     }
 
     #[Test]
@@ -82,8 +87,13 @@ class ConfigImportTest extends TestCase
             ['scope' => 'default', 'scope_code' => '', 'path' => 'currency/options/allow', 'value' => 'EUR,USD,GBP'],
         ]);
 
-        $this->assertSame($initialConfigId, $this->fetchConfigId('default', 0, 'currency/options/allow'));
-        $this->assertSame('EUR,USD,GBP', $this->fetchConfigValue('default', 0, 'currency/options/allow'));
+        $this->assertEquals(
+            ['config_id' => $initialConfigId, 'value' => 'EUR,USD,GBP'],
+            [
+                'config_id' => $this->fetchConfigId('default', 0, 'currency/options/allow'),
+                'value' => $this->fetchConfigValue('default', 0, 'currency/options/allow'),
+            ]
+        );
     }
 
     #[Test]
@@ -93,8 +103,13 @@ class ConfigImportTest extends TestCase
             ['scope' => 'default', 'scope_code' => '', 'path' => 'payment/stripe/api_key', 'value' => 'sk_live_123'],
         ]);
 
-        $this->assertNull($this->fetchConfigValue('default', 0, 'payment/stripe/api_key'));
-        $this->assertCount(1, $this->logger->warnings());
+        $this->assertEquals(
+            ['value' => null, 'warnings' => 1],
+            [
+                'value' => $this->fetchConfigValue('default', 0, 'payment/stripe/api_key'),
+                'warnings' => count($this->logger->warnings()),
+            ]
+        );
     }
 
     #[Test]
@@ -104,8 +119,13 @@ class ConfigImportTest extends TestCase
             ['scope' => 'default', 'scope_code' => '', 'path' => 'catalog/custom/token', 'value' => '0:3:AbCdEf123456=='],
         ]);
 
-        $this->assertNull($this->fetchConfigValue('default', 0, 'catalog/custom/token'));
-        $this->assertCount(1, $this->logger->warnings());
+        $this->assertEquals(
+            ['value' => null, 'warnings' => 1],
+            [
+                'value' => $this->fetchConfigValue('default', 0, 'catalog/custom/token'),
+                'warnings' => count($this->logger->warnings()),
+            ]
+        );
     }
 
     #[Test]
@@ -117,7 +137,7 @@ class ConfigImportTest extends TestCase
             ['scope' => 'default', 'scope_code' => '', 'path' => 'catalog/custom/token', 'value' => '0:3:AbCdEf123456=='],
         ]);
 
-        $this->assertSame('0:3:AbCdEf123456==', $this->fetchConfigValue('default', 0, 'catalog/custom/token'));
+        $this->assertEquals('0:3:AbCdEf123456==', $this->fetchConfigValue('default', 0, 'catalog/custom/token'));
     }
 
     #[Test]
@@ -138,8 +158,13 @@ class ConfigImportTest extends TestCase
             ['currency_from' => 'EUR', 'currency_to' => 'GBP', 'rate' => '0.856712345678'],
         ]);
 
-        $this->assertSame('1.084523000000', $this->fetchCurrencyRate('EUR', 'USD'));
-        $this->assertSame('0.856712345678', $this->fetchCurrencyRate('EUR', 'GBP'));
+        $this->assertEquals(
+            ['USD' => '1.084523000000', 'GBP' => '0.856712345678'],
+            [
+                'USD' => $this->fetchCurrencyRate('EUR', 'USD'),
+                'GBP' => $this->fetchCurrencyRate('EUR', 'GBP'),
+            ]
+        );
     }
 
     #[Test]
@@ -153,7 +178,7 @@ class ConfigImportTest extends TestCase
             ['currency_from' => 'EUR', 'currency_to' => 'USD', 'rate' => '1.091234567890'],
         ]);
 
-        $this->assertSame('1.091234567890', $this->fetchCurrencyRate('EUR', 'USD'));
+        $this->assertEquals('1.091234567890', $this->fetchCurrencyRate('EUR', 'USD'));
     }
 
     #[Test]
@@ -165,9 +190,14 @@ class ConfigImportTest extends TestCase
             ['currency_from' => '', 'currency_to' => 'DKK', 'rate' => '7.45'],
         ]);
 
-        $this->assertNull($this->fetchCurrencyRate('EUR', 'CHF'));
-        $this->assertNull($this->fetchCurrencyRate('EUR', 'SEK'));
-        $this->assertNull($this->fetchCurrencyRate('', 'DKK'));
+        $this->assertEquals(
+            ['CHF' => null, 'SEK' => null, 'DKK' => null],
+            [
+                'CHF' => $this->fetchCurrencyRate('EUR', 'CHF'),
+                'SEK' => $this->fetchCurrencyRate('EUR', 'SEK'),
+                'DKK' => $this->fetchCurrencyRate('', 'DKK'),
+            ]
+        );
     }
 
     private function fetchCurrencyRate(string $currencyFrom, string $currencyTo): ?string

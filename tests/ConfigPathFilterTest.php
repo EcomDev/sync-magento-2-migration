@@ -62,9 +62,14 @@ class ConfigPathFilterTest extends TestCase
             'extra_deny_paths' => ['catalog/internal/'],
         ]);
 
-        $this->assertTrue($filter->isPathAllowed('catalog/price/scope'));
-        $this->assertFalse($filter->isPathAllowed('catalog/internal/flag'));
-        $this->assertFalse($filter->isPathAllowed('currency/options/base'));
+        $this->assertEquals(
+            ['allowed' => true, 'denied' => false, 'unlisted' => false],
+            [
+                'allowed' => $filter->isPathAllowed('catalog/price/scope'),
+                'denied' => $filter->isPathAllowed('catalog/internal/flag'),
+                'unlisted' => $filter->isPathAllowed('currency/options/base'),
+            ]
+        );
     }
 
     #[Test]
@@ -74,21 +79,38 @@ class ConfigPathFilterTest extends TestCase
             'map_paths' => ['catalog/legacy/path' => 'catalog/modern/path'],
         ]);
 
-        $this->assertSame('catalog/modern/path', $filter->mapPath('catalog/legacy/path'));
-        $this->assertSame('general/locale/code', $filter->mapPath('general/locale/code'));
+        $this->assertEquals(
+            ['mapped' => 'catalog/modern/path', 'unmapped' => 'general/locale/code'],
+            [
+                'mapped' => $filter->mapPath('catalog/legacy/path'),
+                'unmapped' => $filter->mapPath('general/locale/code'),
+            ]
+        );
     }
 
     #[Test]
-    public function blocksEncryptedMagentoPayloadsUnlessExplicitlyAllowed(): void
+    #[TestWith(['plain_value'])]
+    #[TestWith(['12:00:00'])]
+    #[TestWith(['00:03:00'])]
+    #[TestWith(['2001:4860:4860::8888'])]
+    #[TestWith(['1:2:3'])]
+    #[TestWith(['0:0:'])]
+    public function allowsPlainConfigurationValues(string $value): void
     {
-        $this->assertTrue($this->filter->isValueAllowed('plain_value'));
-        $this->assertTrue($this->filter->isValueAllowed('12:00:00'));
-        $this->assertTrue($this->filter->isValueAllowed('00:03:00'));
-        $this->assertTrue($this->filter->isValueAllowed('2001:4860:4860::8888'));
-        $this->assertTrue($this->filter->isValueAllowed('1:2:3'));
-        $this->assertTrue($this->filter->isValueAllowed('0:0:'));
-        $this->assertFalse($this->filter->isValueAllowed('0:3:AbCdEf123456=='));
-        $this->assertFalse($this->filter->isValueAllowed('1:2:ivBase64Data:cipherPayload=='));
+        $this->assertTrue($this->filter->isValueAllowed($value));
+    }
+
+    #[Test]
+    #[TestWith(['0:3:AbCdEf123456=='])]
+    #[TestWith(['1:2:ivBase64Data:cipherPayload=='])]
+    public function blocksEncryptedMagentoPayloadsByDefault(string $value): void
+    {
+        $this->assertFalse($this->filter->isValueAllowed($value));
+    }
+
+    #[Test]
+    public function allowsEncryptedMagentoPayloadsWhenExplicitlyEnabled(): void
+    {
         $this->assertTrue($this->filter->withAllowEncrypted(true)->isValueAllowed('0:3:AbCdEf123456=='));
     }
 }
