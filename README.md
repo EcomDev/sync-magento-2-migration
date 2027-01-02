@@ -16,6 +16,7 @@ Data is exported without coupling to target database auto-increment IDs, and rep
 - **Products:** Base products, EAV attributes, websites, tier prices, legacy stock, links (related / up-sell / cross-sell / grouped), configurables, bundles, custom options, and downloadable links
 - **Inventory (MSI):** Sources, stocks, source-stock links, sales channels, and source items (skipped automatically when MSI tables are absent)
 - **Customers:** Customers, addresses, and optional store credit balances
+- **Ratings & Reviews:** Rating definitions, localized rating labels, product reviews, star votes, and SQL summary/aggregation tables
 
 Every CSV file is optional during import—missing files are skipped automatically.
 
@@ -77,6 +78,8 @@ Passing a `--*-only` flag executes only that stage:
 | `--cms-only` | `-cmso` | CMS blocks and pages |
 | `--products-data-only` | `-po` | Product entities, EAV data, relations, options, and legacy stock |
 | `--inventory-only` | `-io` | MSI sources, stocks, source-stock links, channels, and source items |
+| `--ratings-only` | `-ro` | Rating definitions and localized labels (`rating.csv`, `rating_label.csv`) |
+| `--reviews-only` | `-rvo` | Rating metadata and product reviews (`rating.csv`, `rating_label.csv`, `product_review.csv`) |
 
 ### Additional Options
 

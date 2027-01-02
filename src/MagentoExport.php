@@ -19,7 +19,9 @@ class MagentoExport
         private readonly CmsExport $cmsExport,
         private readonly ProductExport $productExport,
         private readonly InventoryExport $inventoryExport,
-        private readonly CustomerExport $customerExport
+        private readonly CustomerExport $customerExport,
+        private readonly RatingExport $ratingExport,
+        private readonly ReviewExport $reviewExport
     ) {
     }
 
@@ -34,6 +36,7 @@ class MagentoExport
         $this->exportProducts();
         $this->exportInventory();
         $this->exportCustomers();
+        $this->exportReviews();
     }
 
     public function exportStores(): void
@@ -127,5 +130,17 @@ class MagentoExport
     {
         $this->customerExport->exportCustomers('customer.csv');
         $this->customerExport->exportCustomerAddresses('customer_address.csv');
+    }
+
+    public function exportRatings(): void
+    {
+        $this->ratingExport->exportRatings('rating.csv');
+        $this->ratingExport->exportRatingLabels('rating_label.csv');
+    }
+
+    public function exportReviews(): void
+    {
+        $this->exportRatings();
+        $this->reviewExport->exportReviews('product_review.csv');
     }
 }

@@ -20,7 +20,9 @@ class Import
         private readonly CmsImport $cmsImport,
         private readonly ProductImport $productImport,
         private readonly InventoryImport $inventoryImport,
-        private readonly CustomerImport $customerImport
+        private readonly CustomerImport $customerImport,
+        private readonly RatingImport $ratingImport,
+        private readonly ReviewImport $reviewImport
     ) {
     }
 
@@ -36,6 +38,7 @@ class Import
         $this->importProducts();
         $this->importInventory();
         $this->importCustomers();
+        $this->importReviews();
     }
 
     public function importStores(): void
@@ -163,5 +166,17 @@ class Import
         $this->customerImport->importCustomers($this->csvFactory->createReader('customer.csv'));
         $this->customerImport->importCustomerAddresses($this->csvFactory->createReader('customer_address.csv'));
         $this->customerImport->importCustomerBalance($this->csvFactory->createReader('customer_balance.csv'));
+    }
+
+    public function importRatings(): void
+    {
+        $this->ratingImport->importRatings($this->csvFactory->createReader('rating.csv'));
+        $this->ratingImport->importRatingLabels($this->csvFactory->createReader('rating_label.csv'));
+    }
+
+    public function importReviews(): void
+    {
+        $this->importRatings();
+        $this->reviewImport->importReviews($this->csvFactory->createReader('product_review.csv'));
     }
 }

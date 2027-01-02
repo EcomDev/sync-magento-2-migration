@@ -82,6 +82,8 @@ class MagentoExportFactory
             $allowEncryptedConfig
         );
 
+        $rangeFactory = TableRangeConditionGeneratorFactory::createFromAdapter($adapter);
+
         return new MagentoExport(
             new StoreExport($sql, $csvFactory),
             new ConfigExport($eavInfo, $sql, $csvFactory, $configFilter),
@@ -91,17 +93,17 @@ class MagentoExportFactory
             new CmsExport($eavInfo, $sql, $csvFactory),
             new ProductExport(
                 $productFactory->create(),
-                TableRangeConditionGeneratorFactory::createFromAdapter($adapter)
-                    ->createForTable('catalog_product_entity', 'entity_id'),
+                $rangeFactory->createForTable('catalog_product_entity', 'entity_id'),
                 $csvFactory
             ),
             new InventoryExport($eavInfo, $sql, $csvFactory),
             new CustomerExport(
                 $customerFactory->create(),
-                TableRangeConditionGeneratorFactory::createFromAdapter($adapter)
-                    ->createForTable('customer_entity', 'entity_id'),
+                $rangeFactory->createForTable('customer_entity', 'entity_id'),
                 $csvFactory
-            )
+            ),
+            new RatingExport($eavInfo, $sql, $csvFactory),
+            new ReviewExport($eavInfo, $sql, $csvFactory)
         );
     }
 

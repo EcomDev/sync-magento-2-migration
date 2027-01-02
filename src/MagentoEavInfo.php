@@ -300,6 +300,26 @@ class MagentoEavInfo
         return $map;
     }
 
+    /**
+     * @return array<string, int>
+     */
+    public function fetchActiveStoreMap(): array
+    {
+        $select = $this->sql->select('store')
+            ->columns(['code', 'store_id'])
+            ->where(static function (Where $where): void {
+                $where->greaterThan('store_id', 0);
+                $where->equalTo('is_active', 1);
+            });
+
+        $map = [];
+        foreach ($this->sql->prepareStatementForSqlObject($select)->execute() as $row) {
+            $map[(string)$row['code']] = (int)$row['store_id'];
+        }
+
+        return $map;
+    }
+
     public function fetchWebsiteMap(array $storeMap = []): array
     {
         if (!$storeMap) {

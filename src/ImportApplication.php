@@ -73,6 +73,8 @@ class ImportApplication
             'cms_only' => $import->importCms(...),
             'products_data_only' => $import->importProductsDataOnly(...),
             'inventory_only' => $import->importInventory(...),
+            'ratings_only' => $import->importRatings(...),
+            'reviews_only' => $import->importReviews(...),
         ];
 
         foreach ($stages as $option => $stage) {
@@ -178,6 +180,20 @@ class ImportApplication
             'prefix' => 'io',
             'longPrefix' => 'inventory-only',
             'description' => 'Only import MSI inventory sources, stocks, channels, and source items',
+            'noValue' => true,
+        ]);
+
+        $cli->arguments->add('ratings_only', [
+            'prefix' => 'ro',
+            'longPrefix' => 'ratings-only',
+            'description' => 'Only import rating definitions and localized labels',
+            'noValue' => true,
+        ]);
+
+        $cli->arguments->add('reviews_only', [
+            'prefix' => 'rvo',
+            'longPrefix' => 'reviews-only',
+            'description' => 'Only import rating metadata and product reviews',
             'noValue' => true,
         ]);
 

@@ -71,6 +71,8 @@ class ExportApplication
             'cms_only' => $export->exportCms(...),
             'products_data_only' => $export->exportProductsDataOnly(...),
             'inventory_only' => $export->exportInventory(...),
+            'ratings_only' => $export->exportRatings(...),
+            'reviews_only' => $export->exportReviews(...),
         ];
 
         foreach ($stages as $option => $stage) {
@@ -183,6 +185,20 @@ class ExportApplication
             'prefix' => 'io',
             'longPrefix' => 'inventory-only',
             'description' => 'Only export MSI inventory sources, stocks, channels, and source items',
+            'noValue' => true,
+        ]);
+
+        $cli->arguments->add('ratings_only', [
+            'prefix' => 'ro',
+            'longPrefix' => 'ratings-only',
+            'description' => 'Only export rating definitions and localized labels',
+            'noValue' => true,
+        ]);
+
+        $cli->arguments->add('reviews_only', [
+            'prefix' => 'rvo',
+            'longPrefix' => 'reviews-only',
+            'description' => 'Only export rating metadata and product reviews',
             'noValue' => true,
         ]);
 

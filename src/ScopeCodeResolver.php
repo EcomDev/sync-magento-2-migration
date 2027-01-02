@@ -49,4 +49,46 @@ class ScopeCodeResolver
 
         return $configuredStoreMap[(string)$storeIdToCode[$storeId]] ?? '';
     }
+
+    /**
+     * Parse pipe- or comma-separated storefront store codes (or "all" for all active storefront stores).
+     *
+     * @param array<string, int> $storeMap
+     * @param array<string, int> $activeStoreMap
+     * @return list<int>
+     */
+    public static function parseStorefrontStoreIds(
+        string $rawStores,
+        array $storeMap,
+        array $activeStoreMap
+    ): array {
+        if ($rawStores === '') {
+            return [];
+        }
+
+        $tokens = preg_split('/[|,]/', $rawStores);
+        if (!is_array($tokens)) {
+            return [];
+        }
+
+        $storeIds = [];
+        foreach ($tokens as $token) {
+            if ($token === '') {
+                continue;
+            }
+
+            if ($token === 'all') {
+                foreach ($activeStoreMap as $storeId) {
+                    $storeIds[$storeId] = $storeId;
+                }
+            } elseif (isset($storeMap[$token])) {
+                $storeId = $storeMap[$token];
+                $storeIds[$storeId] = $storeId;
+            }
+        }
+
+        ksort($storeIds);
+
+        return array_values($storeIds);
+    }
 }

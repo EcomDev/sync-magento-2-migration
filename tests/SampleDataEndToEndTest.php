@@ -16,7 +16,23 @@ use PHPUnit\Framework\TestCase;
 
 class SampleDataEndToEndTest extends TestCase
 {
-    private const string SNAPSHOT_TABLE_PATTERN = '/^(store|core_config_data|directory_currency_rate$|tax_|customer_group$|eav_|catalog_|cataloginventory_|url_|customer_|inventory_|sales_sequence_|cms_|downloadable_)/';
+    private const array SNAPSHOT_TABLE_PREFIXES = [
+        'store',
+        'core_config_data',
+        'directory_currency_rate',
+        'tax_',
+        'customer_',
+        'eav_',
+        'catalog_',
+        'cataloginventory_',
+        'url_',
+        'inventory_',
+        'sales_sequence_',
+        'cms_',
+        'downloadable_',
+        'rating',
+        'review',
+    ];
 
     private const array METRIC_TABLES = [
         'store_website' => 'website_id',
@@ -51,6 +67,15 @@ class SampleDataEndToEndTest extends TestCase
         'inventory_stock' => 'stock_id',
         'inventory_source_stock_link' => 'link_id',
         'inventory_source_item' => 'source_item_id',
+        'rating' => 'rating_id',
+        'rating_option' => 'option_id',
+        'rating_store' => 'rating_id',
+        'review' => 'review_id',
+        'review_detail' => 'detail_id',
+        'review_store' => 'review_id',
+        'rating_option_vote' => 'value',
+        'rating_option_vote_aggregated' => 'percent_approved',
+        'review_entity_summary' => 'rating_summary',
     ];
 
     private static ?TestDirectory $exportDir = null;
@@ -161,7 +186,7 @@ class SampleDataEndToEndTest extends TestCase
     public function importsExportedSampleDataCatalogIdempotently(): void
     {
         $this->testDb->createSnapshot(
-            $this->testDb->listTablesLike(self::SNAPSHOT_TABLE_PATTERN, $this->targetConnection),
+            $this->testDb->listTablesByPrefixes(self::SNAPSHOT_TABLE_PREFIXES, $this->targetConnection),
             $this->targetConnection
         );
 
@@ -187,6 +212,7 @@ class SampleDataEndToEndTest extends TestCase
                 'bundle_options' => $this->fetchTableCount($sourceSql, 'catalog_product_bundle_option'),
                 'bundle_selections' => $this->fetchTableCount($sourceSql, 'catalog_product_bundle_selection'),
                 'inventory_source_items' => $this->fetchTableCount($sourceSql, 'inventory_source_item'),
+                'reviews' => $this->fetchTableCount($sourceSql, 'review'),
             ],
             [
                 'product_types' => $this->fetchProductTypeCounts($this->targetSql),
@@ -196,6 +222,7 @@ class SampleDataEndToEndTest extends TestCase
                 'bundle_options' => $secondRunMetrics['catalog_product_bundle_option']['count'],
                 'bundle_selections' => $secondRunMetrics['catalog_product_bundle_selection']['count'],
                 'inventory_source_items' => $secondRunMetrics['inventory_source_item']['count'],
+                'reviews' => $secondRunMetrics['review']['count'],
             ]
         );
     }

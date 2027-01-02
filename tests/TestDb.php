@@ -132,6 +132,28 @@ class TestDb
     }
 
     /**
+     * @param list<string> $prefixes
+     * @return string[]
+     */
+    public function listTablesByPrefixes(array $prefixes, ?Adapter $adapter = null): array
+    {
+        $conn = $adapter ?? $this->createMagentoTwoConnection();
+
+        return array_values(array_filter(
+            $this->listBaseTables($conn),
+            static function (string $table) use ($prefixes): bool {
+                foreach ($prefixes as $prefix) {
+                    if (str_starts_with($table, $prefix)) {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+        ));
+    }
+
+    /**
      * @param string[] $tables
      */
     public function createSnapshot(array $tables, ?Adapter $adapter = null): void

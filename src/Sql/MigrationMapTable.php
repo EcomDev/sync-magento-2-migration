@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace EcomDev\MagentoMigration\Sql;
 
 use EcomDev\MagentoMigration\MagentoEavInfo;
+use Laminas\Db\Sql\Ddl\Column\BigInteger;
 use Laminas\Db\Sql\Ddl\Column\ColumnInterface;
 use Laminas\Db\Sql\Ddl\Column\Integer;
 use Laminas\Db\Sql\Ddl\Column\Varchar;
@@ -38,6 +39,11 @@ class MigrationMapTable
     public static function unsignedIntColumn(string $name): Integer
     {
         return new Integer($name, false, null, ['length' => 10, 'unsigned' => true]);
+    }
+
+    public static function unsignedBigIntColumn(string $name): BigInteger
+    {
+        return new BigInteger($name, false, null, ['unsigned' => true]);
     }
 
     public static function smallIntColumn(string $name): SmallInteger

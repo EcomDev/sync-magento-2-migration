@@ -59,7 +59,9 @@ class ImportFactory
                 logger: $logger
             ),
             new InventoryImport($eavInfo, $sql),
-            new CustomerImport($sql, $eavInfo, $resolverFactory)
+            new CustomerImport($sql, $eavInfo, $resolverFactory),
+            new RatingImport($eavInfo, $sql),
+            new ReviewImport($eavInfo, $sql, $readSql, $resolverFactory, $logger)
         );
     }
 }
